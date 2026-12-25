@@ -50,6 +50,25 @@ done
 for entry in "$packages"/skia*.so "$packages"/{pillow,numpy,skia_python,imageio_ffmpeg}-*.dist-info; do
     if [ -e "$entry" ]; then cp -R "$entry" "$engine/lib/"; fi
 done
+# pip installation manifests can contain absolute paths to the build machine.
+find "$engine/lib" -path '*.dist-info/RECORD' -type f -delete
+if [[ -n "${MAI_RELEASE_MEDIA:-}" ]]; then
+    media="$MAI_RELEASE_MEDIA"
+    ffmpeg="$engine/lib/imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v7.1"
+    [[ -f "$ffmpeg" && -x "$media/ffmpeg" ]]
+    cp "$media/ffmpeg" "$ffmpeg"
+    codesign --verify --strict "$ffmpeg"
+    "$ffmpeg" -version > "$engine/licenses/FFmpeg-build.txt"
+    grep -q '^ffmpeg version 7\.1\.6 ' "$engine/licenses/FFmpeg-build.txt"
+    grep -q -- '--enable-libx264' "$engine/licenses/FFmpeg-build.txt"
+    for file in LICENSE.md COPYING.GPLv2 COPYING.LGPLv2.1; do
+        tar -xOf "$media/codec-source/ffmpeg-7.1.6.tar.xz" "ffmpeg-7.1.6/$file" > "$engine/licenses/FFmpeg-$file"
+    done
+    for file in AUTHORS COPYING; do
+        tar -xOf "$media/codec-source/x264-c24e06c.tar.gz" "*/$file" > "$engine/licenses/x264-$file"
+    done
+    /usr/libexec/PlistBuddy -c 'Set :LSMinimumSystemVersion 14.0' "$bundle/Info.plist"
+fi
 swiftc -import-objc-header mac/Shared.h -parse-as-library -module-cache-path "${CLANG_MODULE_CACHE_PATH:-${TMPDIR:-/tmp}/mai-swift-modules}" -target "$(uname -m)-apple-macosx13.0" -sdk "$(xcrun --show-sdk-path)" mac/Main.swift mac/Studio.swift mac/Library.swift mac/Live.swift mac/PreviewView.swift -O -o "$bundle/MacOS/MaiRhythm"
 find "$engine" -type d -name __pycache__ -prune -exec rm -rf {} +
 if find "$engine" -type f \( -iname '*.mp4' -o -iname '*.mov' -o -iname '*.adx' -o -iname '*.wav' -o -iname '*.ogg' -o -iname '*.mp3' -o -iname '*.png' -o -iname '*.hits.flac' -o -iname 'maidata.txt' \) -print -quit | grep -q .; then

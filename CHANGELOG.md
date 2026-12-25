@@ -1,5 +1,11 @@
 # Changelog · 更新记录
 
+## v1.0.0
+
+首个正式版，面向 Apple Silicon Mac。提供应用、项目源码、视频编码工具源码和 SHA-256 校验清单。支持 Simai 分音分析、圆盘预览、分段练习和变速 MP4 导出。歌曲、曲绘、游戏皮肤和音效由用户自行提供。
+
+First stable release for Apple Silicon Macs. Includes a prebuilt app, project source, codec sources and SHA-256 checksums. Analyze Simai rhythm, preview the playfield, loop a passage and export MP4 video at a chosen speed. Supply your own songs, jackets, skins and samples.
+
 ## v1.0.0-beta.1
 
 首个公开源码候选版本，面向 Apple Silicon Mac。First source beta for Apple Silicon Macs.

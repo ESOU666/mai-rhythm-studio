@@ -19,6 +19,16 @@ def check(app):
             raise RuntimeError("Missing "+name)
     if (engine/"studio/assets").exists():
         raise RuntimeError("Local asset folder included")
+    if any((engine/"lib").glob("*.dist-info/RECORD")):
+        raise RuntimeError("pip manifests can expose local build paths")
+    if os.environ.get("MAI_RELEASE_MEDIA"):
+        for file in ("FFmpeg-build.txt","FFmpeg-LICENSE.md","FFmpeg-COPYING.GPLv2",
+                     "FFmpeg-COPYING.LGPLv2.1","x264-AUTHORS","x264-COPYING"):
+            if not (engine/"licenses"/file).read_bytes().strip():
+                raise RuntimeError("Missing release notice "+file)
+        bundled=engine/"lib/imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v7.1"
+        if bundled.read_bytes()!=(Path(os.environ["MAI_RELEASE_MEDIA"])/"ffmpeg").read_bytes():
+            raise RuntimeError("Bundled FFmpeg differs from the release build")
     subprocess.run(["codesign","--verify","--deep","--strict",app],check=True)
     env={**os.environ,"PYTHONPATH":str(engine/"lib"),"PYTHONNOUSERSITE":"1"}
     def run(*args):

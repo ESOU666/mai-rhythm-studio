@@ -1,6 +1,6 @@
 # Mai Rhythm Studio
 
-**Simai 谱面节奏分析与视频制作 · macOS / Apple Silicon · v1.0.0-beta.1**
+**Simai 谱面节奏分析与视频制作 · macOS / Apple Silicon · v1.0.0**
 
 [English](README.en.md) · [谱面、皮肤与音效下载](RESOURCES.md) · [命令行和标注](docs/CLI.md) · [更新记录](CHANGELOG.md) · [参与开发](CONTRIBUTING.md)
 
@@ -8,9 +8,15 @@
 
 ![首次使用时选择曲库或直接导入谱面](docs/welcome.png)
 
-## 从源码构建
+## 下载 Mac 应用
 
-本次提供源码。已验证环境为 Apple Silicon Mac、macOS 15.5 和 Apple Command Line Tools 自带的 Python 3.9。应用界面为中文。未验证 Intel Mac、Windows 或 Linux 桌面版。
+从 [v1.0.0 发布页](https://github.com/ESOU666/mai-rhythm-studio/releases/tag/v1.0.0) 下载 **Mai-Rhythm-Studio-v1.0.0-macOS-arm64.zip**，解压后将 **Mai Rhythm Studio.app** 拖到「应用程序」。[资源指南](RESOURCES.md)列出了练习谱、皮肤和音效的下载与放置方法。
+
+应用包适用于 Apple Silicon 和 macOS 14 或更高版本，已在 macOS 15.5 上测试。运行时使用 Apple 命令行工具提供的 Python 3.9。可在终端用 `/usr/bin/python3 -V` 查看版本。缺少工具时运行 `xcode-select --install`，若版本不同请从源码构建。应用界面为中文。
+
+此包采用本地临时签名，未使用 Developer ID 签名或经 Apple 公证。如果系统提示无法验证开发者，请先核对发布页的 SHA-256，确认来源可信后按 [Apple 的打开说明](https://support.apple.com/zh-cn/102445)操作。
+
+## 从源码构建
 
 1. 从 GitHub 选择 **Code → Download ZIP** 并解压，或用 Git 克隆本仓库。
 2. 在终端进入含 `准备环境.command` 的项目目录。若还没安装 Apple 命令行工具，先执行 `xcode-select --install` 并等安装完成。

@@ -6,7 +6,7 @@ body:
     id: version
     attributes:
       label: 版本、系统与芯片 · Version, macOS and chip
-      placeholder: v1.0.0-beta.1 / macOS 15.5 / Apple Silicon
+      placeholder: v1.0.0 / macOS 15.5 / Apple Silicon
     validations:
       required: true
   - type: textarea

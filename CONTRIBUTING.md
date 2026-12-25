@@ -4,7 +4,7 @@
 
 ## 构建 · Build
 
-Use a native Apple Silicon terminal with Apple Command Line Tools. The full desktop build uses the Python executable supplied at `/usr/bin/python3`, a local virtual environment and Swift. Check the tools with `xcrun --find swiftc` and `/usr/bin/python3 -V`. This beta was tested on macOS 15.5, arm64, Python 3.9.6. The macOS 13 deployment target is a compiler setting. Earlier systems have not been tested.
+Use a native Apple Silicon terminal with Apple Command Line Tools. The full desktop build uses the Python executable supplied at `/usr/bin/python3`, a local virtual environment and Swift. Check the tools with `xcrun --find swiftc` and `/usr/bin/python3 -V`. This release was tested on macOS 15.5, arm64, Python 3.9.6. The Swift compiler targets macOS 13. The published app requires macOS 14 or later for the included native dependencies.
 
 ```sh
 bash 准备环境.command
@@ -38,10 +38,25 @@ Set `STUDIO_APP` to an absolute path ending in .app to stage a separate build. F
 
 Describe the failure or user need, the change and what you tested. For visual or timing changes include the layout, chart time, resolution, speed and target frame rate. Add a regression test whenever possible. Keep imported source snapshots byte-identical and document upstream changes. Contributions to the project code use [GPL-3.0-only](LICENSE). Preserve separate notices in [THIRD_PARTY.md](THIRD_PARTY.md).
 
-## 维护者发布检查 · Source release
+## 维护者发布检查 · Release builds
 
 1. Update VERSION, the Python version, the Mac bundle version, both READMEs and CHANGELOG. Review the staged paths and any material added in the history.
 2. Commit only the standalone repository. Review `git status --short` and `git log --stat`. The source audit checks HEAD, not uncommitted edits.
 3. In a fresh clone run the build, public tests and local transport tests above. Check imports with an empty library and externally supplied resources.
 4. Run `/usr/bin/python3 tools/pack_source.py` to audit the committed tree or supply a new output such as `dist/source.zip`. It uses git archive and rejects unexpected entries. Inspect the archive before distribution.
-5. Use a version tag on the tested commit. This release is source-only. The local ad-hoc signature does not provide Developer ID signing or notarization. Do not upload a personal app, local library or backup ZIP.
+5. Use a version tag on the tested commit. The local ad hoc signature does not provide Developer ID signing or notarization. Do not upload a personal app, local library or backup ZIP.
+
+### Rebuild the release app
+
+Use a clean checkout and the Apple Command Line Tools Python 3.9 interpreter. The release bundles its own offline FFmpeg command. To build it from the companion codec source archive, extract the archive and set `MAI_RELEASE_MEDIA` to the directory containing `codec-source`. Alternatively, use a new staging directory to download the pinned source archives.
+
+```sh
+export MAI_RELEASE_MEDIA="$(mktemp -d)"
+source_script="$PWD/tools/build_ffmpeg.sh"
+(cd "$MAI_RELEASE_MEDIA" && bash "$source_script")
+bash 准备环境.command
+.venv/bin/python tools/check_public.py
+bash tools/test_mac.sh
+```
+
+For an offline codec rebuild, set `MAI_RELEASE_MEDIA` in the first command to the extracted folder instead of creating a temporary directory. The script verifies SHA-256 hashes before compiling. Bundle the three input archives and `tools/build_ffmpeg.sh` alongside the corresponding project source on the same release page. Archive the clean app with executable permissions intact. Verify the signature and repeat the packaged engine test after extraction. Check the final archives for private files and publish SHA-256 digests.

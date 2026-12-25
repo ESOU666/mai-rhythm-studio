@@ -1,6 +1,6 @@
 # Mai Rhythm Studio
 
-**Simai chart analysis and video export for Apple Silicon Macs · v1.0.0-beta.1**
+**Simai chart analysis and video export for Apple Silicon Macs · v1.0.0**
 
 [中文](README.md) · [Get charts, skins and sounds](RESOURCES.en.md) · [Command line](docs/CLI.md) · [Changelog](CHANGELOG.md) · [Development](CONTRIBUTING.md)
 
@@ -8,9 +8,15 @@ Follow note motion on a circular playfield alongside a rhythm strip. Inspect sub
 
 ![Choose a library or open one song on the welcome screen](docs/welcome.png)
 
-## Build on macOS
+## Download for Mac
 
-This beta ships as source. It has been tested on an Apple Silicon Mac running macOS 15.5 with Python 3.9 from Apple Command Line Tools. The desktop interface is in Chinese. Intel Macs, Windows and Linux desktop builds are untested.
+Download **Mai-Rhythm-Studio-v1.0.0-macOS-arm64.zip** from the [v1.0.0 release](https://github.com/ESOU666/mai-rhythm-studio/releases/tag/v1.0.0), extract it and drag **Mai Rhythm Studio.app** to Applications. See the [resource guide](RESOURCES.en.md) for charts, skins and sounds.
+
+The app requires an Apple Silicon Mac with macOS 14 or later and Python 3.9 from Apple Command Line Tools. Check with `/usr/bin/python3 -V`. Run `xcode-select --install` if needed. If your Python version differs, build from source. Tested on macOS 15.5. The interface is in Chinese.
+
+This build has an ad hoc signature. It has no Developer ID signature or Apple notarization. If macOS cannot verify the developer, check the SHA-256 digest on the release page and follow [Apple’s instructions](https://support.apple.com/en-us/102445) only if you trust the download.
+
+## Build on macOS
 
 1. Use **Code → Download ZIP** and extract the project, or clone this repository.
 2. Open Terminal in the directory containing `准备环境.command`. If Command Line Tools are missing, run `xcode-select --install` and complete the installation.

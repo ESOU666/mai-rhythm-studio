@@ -6,7 +6,7 @@
 <key>CFBundleName</key><string>Mai Rhythm Studio</string>
 <key>CFBundleIdentifier</key><string>local.mairhythm.studio</string>
 <key>CFBundleShortVersionString</key><string>1.0.0</string>
-<key>CFBundleVersion</key><string>19</string>
+<key>CFBundleVersion</key><string>20</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>

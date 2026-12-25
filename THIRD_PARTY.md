@@ -1,6 +1,6 @@
 # Code, attribution and media rights
 
-Mai Rhythm Studio is an independent Simai visualization editor. It is unaffiliated with SEGA and the upstream projects. The original project code and documentation are released under [GPL-3.0-only](LICENSE). Third-party notices remain in effect. The public release is source code for a local build.
+Mai Rhythm Studio is an independent Simai visualization editor. It is unaffiliated with SEGA and the upstream projects. The original project code and documentation are released under [GPL-3.0-only](LICENSE). Third-party notices remain in effect. The [v1.0.0 release](https://github.com/ESOU666/mai-rhythm-studio/releases/tag/v1.0.0) provides the app, the corresponding project source and a separate codec source archive.
 
 ## Included materials
 
@@ -18,7 +18,9 @@ On 2026-12-20 the project adapted MajdataPlay for offline rendering. The pinned 
 
 The setup command uses the [Microsoft .NET SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and restores [locked packages](majdata/packages.lock.json) from NuGet for NativeAOT. See the [.NET license](studio/native/DOTNET-LICENSE.txt) and [third-party notices](studio/native/DOTNET-NOTICES.txt). Compilation also uses Apple Command Line Tools.
 
-Python wheels are installed from [requirements.txt](requirements.txt). Upstream projects include [NumPy](https://github.com/numpy/numpy), [Pillow](https://github.com/python-pillow/Pillow), [skia-python](https://github.com/kyamagu/skia-python), [pybind11](https://github.com/pybind/pybind11) and [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg). The latter supplies an [FFmpeg](https://ffmpeg.org/legal.html) executable. Its binary build has licensing requirements separate from the Python wrapper. These dependencies and compiled libraries are not in the source archive. A local build copies runtime files into the app. Before distributing a binary, separately review the exact dependencies, their licenses, notices and corresponding sources.
+Python wheels are installed from [requirements.txt](requirements.txt). Upstream projects include [NumPy](https://github.com/numpy/numpy), [Pillow](https://github.com/python-pillow/Pillow), [skia-python](https://github.com/kyamagu/skia-python), [pybind11](https://github.com/pybind/pybind11) and [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg). The runtime packages retain their license files under `Contents/Resources/Engine/lib`. The app uses the Python interpreter supplied by Apple Command Line Tools.
+
+Regular local builds use the FFmpeg executable supplied by imageio-ffmpeg. The distributed macOS archive includes a separate [FFmpeg 7.1.6](https://ffmpeg.org/) command built with [x264 c24e06c](https://github.com/mirror/x264/tree/c24e06c2e184345ceb33eb20a15d1024d9fd3497) under GPL-2.0-or-later. The app invokes it as a subprocess. Configuration and license texts are under `Contents/Resources/Engine/licenses`. The companion [codec source archive](https://github.com/ESOU666/mai-rhythm-studio/releases/download/v1.0.0/Mai-Rhythm-Studio-v1.0.0-codec-source.zip) supplies the unmodified source archives, pkgconf build tool and [build script](tools/build_ffmpeg.sh). See [release build instructions](CONTRIBUTING.md).
 
 ## External material
 
