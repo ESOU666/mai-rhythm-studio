@@ -1,0 +1,10 @@
+* text=auto eol=lf
+# Preserve exact upstream hashes, including their original line endings.
+majdata/upstream/** -text
+studio/native/tempo/*.h -text
+studio/native/tempo/signalsmith-linear/** -text
+examples/And-Revive/** -text
+*.ttf binary
+*.icns binary
+*.png binary
+studio/fonts/* -text

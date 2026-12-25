@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <NuGetAudit>false</NuGetAudit>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <SuppressTrimAnalysisWarnings>false</SuppressTrimAnalysisWarnings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs;Generated/*.cs" />
+    <Compile Include="upstream/Assets/Scripts/Scenes/Game/Misc/Parsing/**/*.cs" />
+    <Compile Include="upstream/Assets/Scripts/Scenes/Game/Misc/Notes/Enums/NoteStatus.cs" />
+    <Compile Include="upstream/Assets/Scripts/Scenes/Game/Utils/ExtendSlideHelper.cs" />
+    <Compile Include="upstream/Assets/Scripts/Scenes/Game/Utils/SlideTables.cs" />
+    <Compile Include="upstream/Assets/Scripts/Scenes/Game/Misc/Notes/Slide/SlideTable.cs" />
+    <Compile Include="upstream/Assets/Scripts/IO/Base/Enums/*.cs" />
+    <Compile Include="upstream/Assets/Scripts/Misc/Settings/Enums/SlidePathStyle.cs" />
+  </ItemGroup>
+</Project>

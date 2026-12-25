@@ -1,0 +1,34 @@
+name: macOS source build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      MAI_SETUP_ONLY: '1'
+    steps:
+      - name: Check out the source tree
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Audit committed sources
+        run: /usr/bin/python3 tools/pack_source.py
+      - name: Build libraries, run Python tests and compile the app
+        run: bash 准备环境.command
+      - name: Test packaged engine and external resources
+        run: .venv/bin/python tools/check_public.py
+      - name: Check resource setup and import without audio hardware
+        run: bash tools/test_mac.sh
+      - name: Verify build left tracked files unchanged
+        run: git diff --exit-code HEAD

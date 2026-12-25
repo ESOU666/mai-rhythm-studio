@@ -1,0 +1,17 @@
+name: 功能建议 · Feature request
+description: Describe a chart analysis or production workflow.
+title: "[Feature] "
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 你在解决什么问题？ · What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: workflow
+    attributes:
+      label: 期望的操作和结果 · Desired workflow and outcome
+      description: Please describe the behavior in words without sharing game media.
+    validations:
+      required: true
