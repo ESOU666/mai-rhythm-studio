@@ -14,7 +14,7 @@ ROOT=Path(__file__).resolve().parents[1]
 def check(app):
     resources=app.resolve()/"Contents/Resources"
     engine=resources/"Engine"
-    for name in ("RESOURCES.md","RESOURCES.en.md","LICENSE","THIRD_PARTY.md","VERSION"):
+    for name in ("RESOURCES.md","LICENSE","THIRD_PARTY.md","VERSION"):
         if not (resources/name).is_file():
             raise RuntimeError("Missing "+name)
     if (engine/"studio/assets").exists():

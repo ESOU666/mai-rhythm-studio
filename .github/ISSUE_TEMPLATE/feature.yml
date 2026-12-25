@@ -1,17 +1,17 @@
-name: 功能建议 · Feature request
-description: Describe a chart analysis or production workflow.
-title: "[Feature] "
+name: 功能建议
+description: 看谱、练手序或做视频时，希望增加什么功能？
+title: "[建议] "
 body:
   - type: textarea
     id: need
     attributes:
-      label: 你在解决什么问题？ · What are you trying to do?
+      label: 现在哪一步用起来不方便？
     validations:
       required: true
   - type: textarea
     id: workflow
     attributes:
-      label: 期望的操作和结果 · Desired workflow and outcome
-      description: Please describe the behavior in words without sharing game media.
+      label: 希望怎么操作？
+      description: 可以用文字举例，无需上传游戏素材。
     validations:
       required: true

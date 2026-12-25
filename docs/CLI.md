@@ -1,8 +1,8 @@
-# 命令行与手工标注 · CLI
+# 命令行与手工标注
 
-[中文首页](../README.md) · [English](../README.en.md) · [下载与放置说明](../RESOURCES.md)
+[项目首页](../README.md) · [谱面、皮肤和音效](../RESOURCES.md)
 
-从仓库根目录执行。纯文本分析只需 Python 依赖，原生库用于圆盘渲染和保留音高的音频变速。Run commands at the root. Install Python dependencies for analysis. Build the native libraries before rendering.
+以下命令都在项目根目录运行。只看物量、导出节奏点和键音时间表，装好 Python 依赖就够了。要渲染圆盘或变速导出，先按[源码构建说明](../README.md#从源码构建)编译应用。
 
 ```sh
 /usr/bin/python3 -m venv .venv
@@ -12,13 +12,13 @@
 .venv/bin/python make.py examples/And-Revive -d 5 --analysis analysis
 ```
 
-单谱输出一个 JSON 对象，多任务时输出数组。`warnings` 含兼容模式提示，`missing_skin_slots` 和 `missing_sound_slots` 列出当前谱缺少的资源。查看报告目录中的 `analysis.json`、`events.csv`、`raw.csv` 和 `sounds.csv`。单纯分析不要求媒体文件。
+`--info` 输出 JSON，单张谱是一个对象，多张谱是数组。`warnings` 记录兼容模式下的提示，`missing_skin_slots` 和 `missing_sound_slots` 分别列出缺少的贴图和键音。
 
-Single-chart queries return a JSON object. Multi-job queries return an array. The fields above contain parser warnings and missing resources. The analysis directory contains a summary, rhythm events, raw onsets and the sample schedule.
+`--analysis analysis` 会把结果写进 `analysis/`。看物量用 `analysis.json`，查分音和等效 BPM 用 `events.csv`，核对原谱和键音时间用 `raw.csv` 和 `sounds.csv`。
 
-## 片段示例 · Render an excerpt
+## 导出片段
 
-以下示例假定已按说明在文稿目录放置资源，使用自己的路径替换。为输出选择新的文件名。Replace the library path with yours, supply your own resources and use new output paths.
+下面的命令把示例紫谱的 0:35 到 0:43 放慢到 0.75 倍。将 `library` 改成自己的曲库路径。输出文件重名时，换个文件名再运行。
 
 ```sh
 library="$HOME/Documents/simai-song-packs"
@@ -29,23 +29,24 @@ library="$HOME/Documents/simai-song-packs"
 
 | 参数 | 用法 |
 |---|---|
-| `-d auto`, `-d 5`, `-d 6`, `-d all` | Automatic, Master, Re:Master, all nonempty slots |
-| `--layout rhythm`, `--layout focus` | Rhythm analysis or enlarged playfield |
-| `--batch` | Find each maidata.txt beneath the input folder |
-| `--audio`, `--artwork` | Override the song or cover file |
-| `--start`, `--end`, `--duration` | Chart time, in seconds or minutes:seconds. Use either end or duration |
-| `--export-speed` | 0.25–4.0, pitch-preserving music |
-| `--tap-speed`, `--touch-speed` | 1.00–10.00, step 0.25 |
-| `--speed` | Rhythm strip scroll rate only |
-| `--hit-volume 0` | Disable hit samples. Use `--mode track` for music only when available |
-| `--still 39.458 -o frame.png` | Render one still without audio |
-| `--settings`, `--compat` | Custom JSON marks, tolerant notation parser |
-| `--no-discover` | Use explicit input files only |
-| `--help` | All options in Chinese |
+| `-d auto`, `-d 5`, `-d 6`, `-d all` | 自动选难度、紫谱、白谱、全部已有难度 |
+| `--layout rhythm`, `--layout focus` | 节奏解析、谱面近景 |
+| `--batch` | 批量处理指定目录下的 `maidata.txt` |
+| `--audio`, `--artwork` | 手动指定原曲和曲绘 |
+| `--start`, `--end`, `--duration` | 按原曲时间填起点、终点或时长，可用秒数或分:秒。终点和时长二选一 |
+| `--export-speed` | 导出倍速，0.25× 到 4×，保持原曲音高 |
+| `--tap-speed`, `--touch-speed` | 拍击和触摸流速，1.00 到 10.00，每档 0.25 |
+| `--speed` | 只调底栏滚速 |
+| `--hit-volume 0` | 关闭击打音效。有原曲时也可以用 `--mode track` 只保留原曲 |
+| `--still 39.458 -o frame.png` | 导出第 39.458 秒的画面 |
+| `--settings` | 指定 JSON 标注文件 |
+| `--compat` | 用兼容模式解析谱面 |
+| `--no-discover` | 只用手动指定的文件 |
+| `--help` | 查看全部参数 |
 
-在歌曲目录添加 `marks_5.json` 只作用于 Master，多个难度共用 `marks.json`。A difficulty-specific file takes precedence over marks.json. Remove the file to restore default behavior.
+## 扫键、伪双押与拍号
 
-### 扫键、伪双押与拍号
+在单曲目录里放 `marks_5.json` 只改紫谱，`marks_6.json` 只改白谱。各难度共用的标注写在 `marks.json` 里。同一难度有专用文件时优先读专用文件。移走标注文件即可恢复默认显示。
 
 先用 `--analysis` 输出 `raw.csv` 查看起音编号。相同时刻只占一个编号。再写入标注文件，例如下面这组参数可用于一个至少有 40 个起音和 8 小节的谱面。
 

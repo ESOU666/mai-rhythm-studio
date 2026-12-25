@@ -1,29 +1,29 @@
-name: 问题反馈 · Bug report
-description: Report an import, rendering, playback, build or export issue.
-title: "[Bug] "
+name: 问题反馈
+description: 导入、看谱、播放、导出或编译时遇到了问题。
+title: "[问题] "
 body:
   - type: input
     id: version
     attributes:
-      label: 版本、系统与芯片 · Version, macOS and chip
-      placeholder: v1.0.0 / macOS 15.5 / Apple Silicon
+      label: 应用版本、系统和芯片
+      placeholder: v1.0.0 / macOS 15.5 / Apple M2
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: 复现步骤 · Steps to reproduce
-      description: Include the layout, slot, chart time, resolution, target fps and playback speed if relevant.
+      label: 怎么复现？
+      description: 如果是某段谱面的问题，请写明曲名、难度和时间点。播放或导出卡顿时，请附上分辨率、帧率和倍速。
     validations:
       required: true
   - type: textarea
     id: result
     attributes:
-      label: 预期与实际结果 · Expected and observed behavior
+      label: 期望看到什么？实际发生了什么？
     validations:
       required: true
   - type: textarea
     id: sample
     attributes:
-      label: 最小示例或日志 · Minimal example or logs
-      description: 请移除姓名与私人路径。Use your own short Simai example. Do not attach game materials, song archives or private files.
+      label: 示例或日志
+      description: 可以贴一小段自己写的 Simai。请删去日志中的姓名和私人路径，别上传曲包或游戏素材。

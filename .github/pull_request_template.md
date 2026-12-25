@@ -1,7 +1,7 @@
-## 变更与动机 · Change and rationale
+## 改了什么，为什么改
 
-## 验证方法 · How it was tested
+## 怎么测试的
 
-- [ ] Added or updated relevant tests and documentation.
-- [ ] Checked the diff for private paths, archives, build products and game media.
-- [ ] Preserved third-party notices and documented any dependency changes.
+- [ ] 已检查相关测试和文档。
+- [ ] 提交中没有私人路径、曲包、编译产物或游戏素材。
+- [ ] 如果变更了依赖，已更新第三方声明并保留许可证。

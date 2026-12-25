@@ -7,8 +7,8 @@ import zipfile
 from io import BytesIO
 
 ROOT=Path(__file__).resolve().parents[1]
-PUBLIC={"LICENSE","README.md","README.en.md","CHANGELOG.md","CONTRIBUTING.md",
-        "THIRD_PARTY.md","RESOURCES.md","RESOURCES.en.md","VERSION","global.json",
+PUBLIC={"LICENSE","README.md","CHANGELOG.md",
+        "THIRD_PARTY.md","RESOURCES.md","VERSION","global.json",
         "requirements.txt","准备环境.command","make.py",".gitattributes",".gitignore"}
 DIRS={".github","docs","examples","mac","majdata","studio","tests","tools"}
 ALLOWED={".md",".sh",".py",".swift",".c",".cpp",".h",".cs",".csproj",".plist",
@@ -17,7 +17,7 @@ SPECIAL={"docs/welcome.png","docs/tsunagite.png","mac/Studio.icns","studio/fonts
 NEEDED={"LICENSE","README.md","VERSION","majdata/upstream/LICENSE","majdata/upstream/SOURCE.json",
         "studio/fonts/OFL.md","studio/native/tempo/LICENSE.txt",
         "studio/native/tempo/signalsmith-linear/LICENSE.txt","examples/And-Revive/LICENSE.md",
-        "examples/And-Revive/maidata.txt","THIRD_PARTY.md","RESOURCES.md","RESOURCES.en.md"}
+        "examples/And-Revive/maidata.txt","THIRD_PARTY.md","RESOURCES.md"}
 PRIVATE=re.compile(rb'(/' rb'Users/[^/\s]+/|/' rb'Volumes/[^/\s]+/|-----BEGIN [A-Z ]*PRIVATE KEY-----'
                    rb'|github_pat_[a-zA-Z0-9_]{40,}|gh[pousr]_[A-Za-z0-9]{36,})')
 

@@ -16,7 +16,7 @@ class DistributionTests(TestCase):
         self.assertEqual(__version__,version)
         info=plistlib.loads((root/"mac/Info.plist").read_bytes())
         self.assertEqual(info["CFBundleShortVersionString"],version.split("-",1)[0])
-        for doc in ("README.md","README.en.md","CHANGELOG.md",".github/ISSUE_TEMPLATE/bug.yml"):
+        for doc in ("README.md","CHANGELOG.md",".github/ISSUE_TEMPLATE/bug.yml"):
             self.assertRegex((root/doc).read_text(),r"\bv"+re.escape(version)+r"(?![.\w-])",doc)
         if os.environ.get("GITHUB_REF_TYPE")=="tag":
             self.assertEqual(os.environ["GITHUB_REF_NAME"],"v"+version)
