@@ -63,7 +63,7 @@ def parser():
     p.add_argument("--hit-volume",type=float,default=1.,help="击打音效总音量倍率 0–2")
     p.add_argument("--answer-volume",type=float,help="应答拍手音量倍率 0–2，0 只保留分类音效")
     p.add_argument("--artwork",type=Path,help="指定本地封面")
-    p.add_argument("--preview",type=Path,help="用自备确认视频替换左侧圆盘")
+    p.add_argument("--preview",type=Path,help="用已有的谱面确认视频替换左侧的谱面预览")
     p.add_argument("--skip",type=float,default=0.,help="左侧视频的片头秒数，相对歌曲音轨零秒")
     p.add_argument("--mode",choices=["auto","study","answer","track","mix"],default="auto",
                    help="自动、合成练习伴奏、纯击打声、纯音乐或音乐叠击打声")

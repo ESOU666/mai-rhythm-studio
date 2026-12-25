@@ -104,7 +104,7 @@ def resolve(source,difficulty=5,settings=None,shift=0.,strict=True,discover=True
     project.layout=layout
     project.export_speed=export_speed
     if project.preview and layout=="focus":
-        raise ValueError("谱面近景使用内置圆盘。使用外部确认视频时请选择节奏解析。")
+        raise ValueError("「谱面近景」不支持外部谱面确认视频，请切换到「节奏解析」。")
     if not 0<=project.hit_volume<=2:
         raise ValueError("击打音量范围 0 至 2")
     project.samples={}

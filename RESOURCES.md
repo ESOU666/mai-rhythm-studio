@@ -47,4 +47,4 @@
 
 - **键音**支持 WAV、FLAC、OGG、MP3、M4A。常用文件名有 `answer`、`tap_perfect`、`tap_ex`、`break_tap`、`break`、`touch`、`touch_hold_riser`、`touch_hanabi`、`slide`、`slide_break_start` 和 `slide_break_slide`。
 - **原曲**用 `track` 作文件名，支持 MP3、OGG、FLAC、WAV 和 M4A。**曲绘**可用 `bg.png`、`bg.jpg`、`cover.png` 或 `cover.jpg`。
-- **已有谱面确认视频**可以命名为 `chart.mp4` 或 `chart.mov`，放在 `maidata.txt` 旁边。「节奏解析」会用这段视频替换圆盘画面。
+- **已有谱面确认视频**可以命名为 `chart.mp4` 或 `chart.mov`，放在 `maidata.txt` 旁边。「节奏解析」会用这段视频替换左侧的谱面预览。

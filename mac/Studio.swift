@@ -554,7 +554,7 @@ final class StudioModel: ObservableObject {
         if let summary=info,summary.needsSkin {
             hasFrame=false
             problem=false
-            status=summary.skin.isEmpty ? "已读取谱面，请选择皮肤以显示圆盘" :
+            status=summary.skin.isEmpty ? "选择皮肤后即可预览谱面" :
                 "皮肤缺少 "+summary.missing_skin_slots.prefix(5).joined(separator:"、")
             return
         }

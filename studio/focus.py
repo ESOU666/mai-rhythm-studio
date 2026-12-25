@@ -17,7 +17,7 @@ RIGHT=1846
 class FocusFilm:
     def __init__(self, timeline, height, artwork, external=False):
         if external:
-            raise ValueError("谱面近景使用内置圆盘。使用外部确认视频时请选择节奏解析。")
+            raise ValueError("「谱面近景」不支持外部谱面确认视频，请切换到「节奏解析」。")
         self.tl=t=timeline
         self.g=g=Drawing(height)
         self.stage=Stage(t)
