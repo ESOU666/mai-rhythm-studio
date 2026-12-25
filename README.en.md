@@ -6,7 +6,9 @@
 
 Follow note motion on a circular playfield alongside a rhythm strip. Inspect subdivisions, segment positions, effective BPM and upcoming changes. Loop a difficult passage, slow it down with pitch preservation, or export it as an MP4. Analysis, playback and export run locally.
 
-![Choose a library or open one song on the welcome screen](docs/welcome.png)
+![Mai Rhythm Studio showing the circular playfield, rhythm strip and tempo countdown for segment 75 of 系ぎて Re:Master](docs/tsunagite.png)
+
+*系ぎて · Re:Master · Segment 75. The 32nd notes at 177.6 BPM have the same time between hits as 16th notes at 355.2 BPM.*
 
 ## Download for Mac
 
@@ -29,6 +31,8 @@ bash 准备环境.command
 The first build downloads Python wheels and NuGet packages. If the pinned .NET 10 SDK is unavailable, setup checks the SHA-512 of Microsoft's Apple Silicon SDK package before extracting it into your user cache. The script rebuilds the existing copy of the app in the project directory. Store your library separately. See [build and test details](CONTRIBUTING.md).
 
 ## Try it
+
+![Choose a library or open one song on the welcome screen](docs/welcome.png)
 
 1. Choose **导入谱面** and open [examples/And-Revive/maidata.txt](examples/And-Revive/maidata.txt). Master contains 1,124 notes. Statistics work without a skin, music or hit samples.
 2. For playback, click **设置资源目录…**, create or select a root directory, and follow the [resource guide](RESOURCES.en.md). Add a compatible skin. To proceed without hit samples, choose **关闭击打音效**.

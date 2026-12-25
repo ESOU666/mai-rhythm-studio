@@ -6,7 +6,9 @@
 
 打开一首歌，观察圆盘上的音符和底部节奏条如何对应。遇到难读的段落，可以循环、减速，或导出指定区间的 MP4。分析、预览和导出在本机完成。
 
-![首次使用时选择曲库或直接导入谱面](docs/welcome.png)
+![Mai Rhythm Studio 实机截图，系ぎて Re:Master 第 75 段的圆盘、分音和变速倒计时](docs/tsunagite.png)
+
+*《系ぎて》Re:Master · 第 75 段。当前为 177.6 BPM 的三十二分音符，击打间隔相当于 355.2 BPM 的十六分音符。*
 
 ## 下载 Mac 应用
 
@@ -29,6 +31,8 @@ bash 准备环境.command
 首次构建需联网获取 Python 依赖、NuGet 包和 .NET 10 SDK。如果系统中没有锁定的 SDK，脚本会下载微软提供的 Apple Silicon 版本，校验 SHA-512 后解压到用户缓存。无需管理员权限。安装脚本会重建本目录中同一应用的旧版本，资源库独立保存。详见[构建和测试](CONTRIBUTING.md)。
 
 ## 先试一首
+
+![首次使用时选择曲库或直接导入谱面](docs/welcome.png)
 
 - **只做分析**。点击「导入谱面」，选择 [examples/And-Revive/maidata.txt](examples/And-Revive/maidata.txt)，切到 Master。应读到 1,124 个音符。此步骤不需要皮肤、音效或原曲。
 - **预览圆盘**。选择「设置资源目录…」，在文稿中新建或选中 `simai-song-packs`。按[资源指南](RESOURCES.md)放置皮肤和击打音效，在「曲库与资源」刷新。缺音效时也可选择「关闭击打音效」。

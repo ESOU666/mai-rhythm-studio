@@ -27,8 +27,10 @@ class DistributionTests(TestCase):
                      "tests/song.adx","exports/movie.mp4","tools/maidata.txt",
                      "examples/another/maidata.txt",".local-only/README.md"):
             self.assertFalse(pack_source.allowed(name),name)
-        for name in ("examples/And-Revive/maidata.txt","tests/fixtures/media.py","mac/Main.swift"):
+        for name in ("examples/And-Revive/maidata.txt","tests/fixtures/media.py","mac/Main.swift",
+                     "docs/welcome.png","docs/tsunagite.png"):
             self.assertTrue(pack_source.allowed(name),name)
+        self.assertFalse(pack_source.allowed("docs/other.png"))
 
     def test_archive_checks_contents_not_only_names(self):
         for content in (b"public",b"/"+"Users/example/private".encode()):

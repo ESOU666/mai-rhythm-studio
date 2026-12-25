@@ -24,6 +24,8 @@ Regular local builds use the FFmpeg executable supplied by imageio-ffmpeg. The d
 
 ## External material
 
+The [系ぎて screenshot](docs/tsunagite.png) illustrates the editor with user-supplied resources. Rights in the depicted artwork and skin remain with their respective owners. The screenshot is for documentation. The app contains no copies of these resource files.
+
 The editor reads user-selected assets. It does not redistribute KuruMai, MajdataPlay skins, game sound banks, songs, jackets or recordings. [KuruMai credits](https://github.com/owenliu0924/KuruMai/blob/775bf9dd296c808e906a70842bce6fcc308a4106/docs/CREDITS.md) restrict its kit to local personal use. The [iNote chart directory](https://adxdls.saop.cc/license) distinguishes metadata from the materials it indexes. Check rights for each input before publishing output.
 
 Layout research was informed by [minspu's rhythm analysis videos](https://www.bilibili.com/video/BV16ptw6VE5c). [MajdataView](https://github.com/TeamMajdata/MajdataView) and the [Simai notation reference](https://w.atwiki.jp/simai/pages/1002.html) informed the workflow. No reference footage, audio or per-song video alignment settings are included.

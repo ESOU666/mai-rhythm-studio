@@ -13,7 +13,7 @@ PUBLIC={"LICENSE","README.md","README.en.md","CHANGELOG.md","CONTRIBUTING.md",
 DIRS={".github","docs","examples","mac","majdata","studio","tests","tools"}
 ALLOWED={".md",".sh",".py",".swift",".c",".cpp",".h",".cs",".csproj",".plist",
          ".txt",".json",".yml",".yaml"}
-SPECIAL={"docs/welcome.png","mac/Studio.icns","studio/fonts/SourceCodePro-Regular.ttf","majdata/upstream/LICENSE"}
+SPECIAL={"docs/welcome.png","docs/tsunagite.png","mac/Studio.icns","studio/fonts/SourceCodePro-Regular.ttf","majdata/upstream/LICENSE"}
 NEEDED={"LICENSE","README.md","VERSION","majdata/upstream/LICENSE","majdata/upstream/SOURCE.json",
         "studio/fonts/OFL.md","studio/native/tempo/LICENSE.txt",
         "studio/native/tempo/signalsmith-linear/LICENSE.txt","examples/And-Revive/LICENSE.md",
