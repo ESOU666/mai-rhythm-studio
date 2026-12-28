@@ -1,6 +1,8 @@
 """Composite the supplied MajdataPlay texture atlas in its native 100 PPU units."""
+from collections import OrderedDict
+from copy import copy
 from functools import lru_cache
-from math import pi, cos, sin
+from math import pi, cos, sin, floor, ceil
 
 import skia as sk
 import numpy as np
@@ -29,19 +31,31 @@ def guide_masks(image,offset):
     y,x=np.nonzero(a)
     x=x.astype('f')+.5-w/2
     y=y.astype('f')+.5-h/2
-    block=32
+    block=64
     origin=(w+h)//(2*block)+2
     masks={}
     for angle in (offset,offset+45):
         c,s=cos(angle*pi/180),sin(angle*pi/180)
         u,v=c*x-s*y,s*x+c*y
         used=np.zeros((2*origin,2*origin),dtype=bool)
-        used[np.floor(v/block).astype(int)+origin,np.floor(u/block).astype(int)+origin]=True
+        iy=np.floor(v/block).astype(int)+origin
+        ix=np.floor(u/block).astype(int)+origin
+        used[iy,ix]=True
+        # A row of connected tiles is one clip rectangle. Shrink it to the
+        # actual pixel centers so wider tiles cut clip overhead without also
+        # blending large, fully transparent regions around thin curves.
+        starts=used.copy()
+        starts[:,1:] &= ~used[:,:-1]
+        groups=starts.cumsum().reshape(used.shape)[iy,ix]-1
+        spans=np.full((int(starts.sum()),4),np.inf,dtype='f')
+        for column,values in zip(spans.T,(u,v,-u,-v)):
+            np.minimum.at(column,groups,values)
+        spans[:,2:]*=-1
         for i in range(4):
-            row,col=np.nonzero(np.diff(used,axis=1,prepend=False,append=False))
-            spans=np.column_stack((col[::2],row[::2],col[1::2],row[::2]+1))
-            masks[angle+90*i]=(spans.astype('f')-origin)*block
-            used=np.rot90(used,-1)
+            masks[angle+90*i]=spans
+            # (u,v) -> (-v,u), with min and max exchanged on the new x axis.
+            spans=spans[:,[3,0,1,2]].copy()
+            spans[:,[0,2]]*=-1
     return masks
 
 
@@ -92,6 +106,72 @@ def draw(g,name,x,y,unit,angle=0.,alpha=1.,flip=False,tint=None):
         g.c.restore()
     else:
         g.c.drawImageRect(image,rect(x-w/2,y-h/2,w,h),sampling,ink)
+
+
+class SlideTiles:
+    """Cache each stationary arrow at the stage's actual raster scale.
+
+    A path's visibility, alpha and draw order still come from the native
+    renderer every frame. A single large translucent track image would make
+    overlapping arrows fade incorrectly, especially on Wi-Fi slides.
+    """
+    LIMIT=20*1024*1024
+    MAX_TILE=3*1024*1024
+
+    def __init__(self):
+        self.tiles=OrderedDict()
+        self.bytes=0
+        self.transform=None
+
+    def prepare(self,g):
+        transform=g.c.getTotalMatrix().get9()
+        if transform!=self.transform:
+            self.transform=transform
+            self.tiles.clear()
+            self.bytes=0
+
+    def draw(self,g,name,x,y,unit,angle,alpha,flip=False):
+        key=name,x,y,unit,angle,flip
+        tile=self.tiles.get(key)
+        if tile is not None:
+            self.tiles.move_to_end(key)
+        else:
+            mat=g.c.getTotalMatrix()
+            src=g.skin_images[name]
+            scale=mat.getScaleX()
+            # Bound the rotated rectangle independently on each axis. A
+            # diagonal square wastes most of its pixels on wide Wi-Fi bars.
+            c,s=abs(cos(angle*pi/180)),abs(sin(angle*pi/180))
+            factor=unit*scale/200
+            dx=(src.width()*c+src.height()*s)*factor+1
+            dy=(src.width()*s+src.height()*c)*factor+1
+            if not mat.isScaleTranslate() or scale<=0 or mat.getScaleY()!=scale:
+                return draw(g,name,x,y,unit,angle,alpha,flip)
+            cx,cy=mat.mapXY(x,y)
+            left,top=floor(cx-dx),floor(cy-dy)
+            w,h=ceil(cx+dx)-left,ceil(cy+dy)-top
+            # The last Wi-Fi arrows are often wider than 512 px even at
+            # default note size. Bound actual allocation, not their width.
+            if w*h*4>self.MAX_TILE:
+                return draw(g,name,x,y,unit,angle,alpha,flip)
+            raster=sk.Surface(w,h)
+            part=copy(g)
+            part.c=raster.getCanvas()
+            part.c.clear(0)
+            # Preserve the fractional part of the original pixel position.
+            mat.postTranslate(-left,-top)
+            part.c.setMatrix(mat)
+            draw(part,name,x,y,unit,angle,1.,flip)
+            tile=raster.makeImageSnapshot(),left,top,w*h*4
+            self.tiles[key]=tile
+            self.bytes+=tile[3]
+            while self.bytes>self.LIMIT or len(self.tiles)>512:
+                self.bytes-=self.tiles.popitem(last=False)[1][3]
+        image,left,top,_=tile
+        g.c.save()
+        g.c.resetMatrix()
+        g.c.drawImage(image,left,top,paint=brush(round(255*clamp(alpha))))
+        g.c.restore()
 
 
 def head(g,x,y,unit,angle,suffix,star=False,double=False,ex=False,alpha=1.):

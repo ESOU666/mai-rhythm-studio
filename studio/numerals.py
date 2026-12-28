@@ -42,7 +42,9 @@ def stroke(char,size):
             path.cubicTo(*coords)
     return path
 
-@lru_cache(maxsize=3000)
+# Millisecond timecodes almost never repeat. Keep only a short working set
+# of complete paths while retaining the reusable per-digit strokes above.
+@lru_cache(maxsize=256)
 def line(value,size):
     outline,solid=sk.Path(),sk.Path()
     for j,c in enumerate(value):

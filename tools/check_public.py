@@ -19,6 +19,13 @@ def check(app):
             raise RuntimeError("Missing "+name)
     if (engine/"studio/assets").exists():
         raise RuntimeError("Local asset folder included")
+    for name in ("raster.py","native/build.py","native/raster.cpp"):
+        if (engine/"studio"/name).read_bytes()!=(ROOT/"studio"/name).read_bytes():
+            raise RuntimeError("Packaged compositor differs from source: "+name)
+    if not (engine/"studio/native/osx-arm64/MaiRaster.dylib").is_file():
+        raise RuntimeError("Missing native compositor")
+    if (engine/"licenses/LXNS-LICENSE.txt").read_bytes()!=(ROOT/"studio/LXNS-LICENSE.txt").read_bytes():
+        raise RuntimeError("Missing or changed slide timing license")
     if any((engine/"lib").glob("*.dist-info/RECORD")):
         raise RuntimeError("pip manifests can expose local build paths")
     if os.environ.get("MAI_RELEASE_MEDIA"):
@@ -58,12 +65,20 @@ def check(app):
                 raise RuntimeError("No analysis file "+file)
         subprocess.run([sys.executable,ROOT/"tests/fixtures/media.py",root],check=True)
         options=(song,"-d","5","--skin",root/"Skins/skin","--sounds",root/"sounds/sfx")
-        info=json.loads(run(*options,"--info"))
+        bank=root/"sounds/sfx"
+        (bank/"answer_clock.wav").write_bytes((bank/"answer.wav").read_bytes())
+        opening=json.loads(run(*options,"--clock-count","3","--count-in","before","--info"))
+        if opening["cue_counts"].get("answer_clock")!=3 or opening["pre_roll_seconds"]<=0:
+            raise RuntimeError("Count-in missing from the packaged engine")
+        locked=("--keep-note-speed","--slide-delay","-0.3")
+        info=json.loads(run(*options,*locked,"--export-speed","0.75","--info"))
+        if not info["keep_note_speed"] or info["slide_delay"]!=-.3:
+            raise RuntimeError("Playback settings missing from the packaged engine")
         if info["missing_skin_slots"] or info["missing_sound_slots"]:
             raise RuntimeError("External material not recognized")
         for mode in ("rhythm","focus"):
             output=root/(mode+".mp4")
-            run(*options,"--layout",mode,"--height","540","--fps","30","--export-speed",
+            run(*options,*(locked if mode=="focus" else ()),"--layout",mode,"--height","540","--fps","30","--export-speed",
                 "0.75","--start","35","--duration","0.3","-o",output)
             import imageio_ffmpeg
             count,_=imageio_ffmpeg.count_frames_and_secs(str(output))

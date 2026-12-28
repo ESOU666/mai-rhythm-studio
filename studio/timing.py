@@ -7,7 +7,7 @@ from math import lcm, floor, isfinite
 from functools import lru_cache
 import hashlib
 import re
-from .speed import level, tap_flight, touch_duration
+from .speed import level, slide_lead, slide_level, tap_flight, touch_duration
 
 ROOT = Path(__file__).resolve().parent.parent
 LEVEL = ["", "Easy", "Basic", "Advanced", "Expert", "Master", "Re:Master", "Utage"]
@@ -32,6 +32,21 @@ def expand_ranges(mapping):
         for k in range(a,b+1):
             out[k] = float(value)
     return out
+
+
+def opening_beats(fields,override,meter):
+    """A simai subdivision such as {16} does not describe the time signature."""
+    if override is not None:
+        if type(override) is not int or not 0<=override<=64:
+            raise ValueError("预备拍数应为 0 至 64 的整数")
+        return override,"manual"
+    value=fields.get("clock_count","").split("||",1)[0].strip()
+    match=re.fullmatch(r"\+?0*([0-9]{1,2})",value)
+    if match and int(match[1])<=64:
+        return int(match[1]),"clock_count"
+    if meter is not None and 1<=meter<=64 and float(meter).is_integer():
+        return int(meter),"meter"
+    return 4,"default"
 
 
 def ranges(pairs,limit):
@@ -177,11 +192,11 @@ class Timeline:
         self.digest = hashlib.sha256(chart.fields[f"inote_{chart.difficulty}"].encode()).hexdigest()
         # A digest identifies the chart in analysis reports. It never supplies settings.
         self.config = cfg = dict(settings or {})
-        unknown = set(cfg)-{"metadata","start_beat","segments","intro","outro","meter","grids",
+        unknown = set(cfg)-{"metadata","start_beat","segments","intro","outro","meter","grids","clock_count",
                                  "color_scale","auto_sweep","auto_merge","merge","split","sweeps","regular",
                                  "speed","approach","flight","lead_px","tail_bars","stage_alpha",
                                  "note_scale","lane_scale","display_bpm","tap_speed","touch_speed",
-                                 "slide_offset","motion","answer_volume","units","pickups","guide_gaps","small","full",
+                                 "slide_delay","slide_offset","motion","answer_volume","units","pickups","guide_gaps","small","full",
                                  "hide","hide_label","inverse_fraction","ink"}
         if unknown:
             raise ValueError("未知设置 "+str(sorted(unknown)))
@@ -206,6 +221,7 @@ class Timeline:
         self.tap_speed = level(cfg.get("tap_speed",7.0))
         self.touch_speed = level(cfg.get("touch_speed",7.0),"触摸")
         self.touch_time = touch_duration(self.touch_speed)
+        self.slide_delay = slide_level(cfg.get("slide_delay",0))
         self.slide_offset = float(cfg.get("slide_offset",0))
         if not -.5<=self.slide_offset<=.5:
             raise ValueError("滑条显示偏移范围为 -0.5 至 0.5 秒")
@@ -213,7 +229,7 @@ class Timeline:
         approach=base_flight*(1+1/(.265*3.575))
         self.approach=float(cfg.get("approach",approach))
         self.flight=float(cfg.get("flight",self.approach*.6 if "approach" in cfg else base_flight))
-        self.slide_lead=3.926913*base_flight/3.575-self.slide_offset
+        self.slide_lead=slide_lead(self.approach,self.slide_delay,self.slide_offset)
         self.slide_fade=max(0.,min(.2,self.slide_lead-.05))
         self.lead_px = float(cfg.get("lead_px",0))
         self.manual_motion=any(key in cfg for key in ("approach","flight","lead_px"))
@@ -256,6 +272,14 @@ class Timeline:
             raise ValueError("起始拍晚于第一颗音符")
         # A meter record spans between two strong barlines and can cover odd meters.
         meter = expand_ranges(cfg.get("meter",{}))
+        self.clock_count,self.clock_source=opening_beats(
+            chart.fields,cfg.get("clock_count"),meter.get(1) if self.bars[0]==0 else None)
+        # A headless slide can precede the first tap. Ignore display-only BPM
+        # overrides and the song's summary BPM when timing the opening clicks.
+        self.first_note=min(chart.times[0],chart.slides[0].head) if chart.slides else chart.times[0]
+        self.clock_bpm=self.source_chart.tempos[self.source_chart.tempo_index(self.first_note)][2]
+        self.clock_times=()
+        self.pre_roll=0.
         count = int(cfg.get("segments",0))
         last = max(chart.beat(chart.last_sound), chart.beat(chart.end))
         if not 0<=count<=50000 or last>200000 or not isfinite(self.segment_origin):
@@ -344,6 +368,25 @@ class Timeline:
             if unit == F(1,20) or round(start,7) in units:
                 eq = chart.tempos[chart.tempo_index(start)][2]/(16*float(unit))
             self.segments.append((unit,eq))
+
+    def enable_clock(self,policy):
+        """Place a complete count-in without moving the track or any notes."""
+        count=self.clock_count
+        if not count or policy=="off":
+            return
+        beat=60/self.clock_bpm
+        length=count*beat
+        if not 0<length<=3600:
+            raise ValueError("预备拍总时长无效，请检查开头 BPM 和拍数")
+        # MajdataPlay starts at music zero when a complete count fits.
+        # A chart starting before the recording needs the lead-in even earlier.
+        if policy=="before" or self.first_note+1e-8<length:
+            self.pre_roll=length
+            self.clock_times=tuple(self.origin-i*beat for i in range(count,0,-1))
+            self.film_start=min(self.film_start,self.clock_times[0])
+            self.intro=self.origin-self.film_start
+        else:
+            self.clock_times=tuple(i*beat for i in range(count))
 
     def include_track(self,seconds):
         """Use the recording for transport length without moving a single beat."""

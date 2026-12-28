@@ -6,6 +6,7 @@
     "Assets/Scripts/IO/Base/Enums/SensorArea.cs": "63b79a354b70ce4afa1cbc9cb0dbf538bacf38b1736c5c95f75cc1ac75bb4b23",
     "Assets/Scripts/IO/Base/Enums/SensorGroup.cs": "0cdf2b1f64d9538fd1e699601840529e1a8de21f2c8e86da98ed57e9f6a32348",
     "Assets/Scripts/IO/Base/Extensions/SensorAreaExtensions.cs": "816a3eda4df094148b22781d1c09b72955ab1b2f635857e5706e66cee09bae51",
+    "Assets/Scripts/Misc/Extensions/SimaiProcessExtensions.cs": "1615495a11acdf49bf0c0eba1df5ac9d476107a20b61d49160681fe395778c4b",
     "Assets/Scripts/Misc/Settings/Defaults/SettingDefaults.Game.cs": "1331113f3d1510df5e9a567e6a1804648653cde4f108fef1e225d426395600b6",
     "Assets/Scripts/Misc/Settings/Enums/SlidePathStyle.cs": "76382b4f9c8fdc33ece453a4c68f236aaf4d188cceb13ee98bad1b39722f5d4e",
     "Assets/Scripts/Scenes/Game/GamePlayManager.cs": "51cbffd818099dba12921a2806b0cc9936dfc5c0cab156783904e8fe8c41e1b3",

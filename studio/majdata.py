@@ -1,5 +1,6 @@
 """Typed bridge to the project-local, pinned MajdataPlay frame library."""
 import ctypes as ct
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 import platform
@@ -35,14 +36,17 @@ def backend():
         func.restype = result
         return func
 
-    if bind("abi", I)() != 2:
+    if bind("abi", I)() != 3:
         raise RuntimeError("MajdataPlay 离屏库版本不匹配")
+    D = ct.c_double
+    bind("scale", None, F, D, D, D, D, D, ct.POINTER(D))
     bind("metrics", None, F, F, P)
     bind("tap", None, I, F, F, F, F, F, P)
     bind("hold", None, I, F, F, F, F, P)
     bind("touch", None, I, F, F, F, P)
     bind("each", F, F, F)
     bind("create", H, ct.c_char_p, F, P)
+    bind("rotation", F, H, F)
     bind("describe", None, H, I, P)
     bind("slide", I, H, F, F, F, F, F, P)
     bind("drop", None, H)
@@ -55,6 +59,44 @@ def metrics(tap, touch):
     buf = Buffer()
     backend().mp_metrics(tap, touch, buf)
     return tuple(buf[:5])
+
+
+def playback_chart(chart, rate):
+    """Project note timing once, leaving audio, analysis and seeking in source seconds.
+
+    The native method is MajdataPlay's SimaiProcessExtensions.Scale. Its rate
+    parameter is float32, so the stage must use that exact same divisor too.
+    """
+    if not .25 <= rate <= 4.:
+        raise ValueError("播放倍速应在 0.25 到 4.00 之间")
+    rate = F(rate).value
+    if rate == 1.:
+        return chart, rate
+    scale = backend().mp_scale
+    row = (ct.c_double * 5)()
+
+    def timing(t=0., bpm=0., hold=0., wait=0., travel=0.):
+        scale(rate, t, bpm, hold, wait, travel, row)
+        return row[:]
+
+    tempos = []
+    for t, beat, bpm in chart.tempos:
+        at, scaled_bpm, *_ = timing(t, bpm)
+        tempos.append((at, beat, scaled_bpm))
+    events = []
+    for e in chart.events:
+        hits = tuple(replace(h, length=timing(hold=h.length)[2]) if h.length else h
+                     for h in e.hits)
+        events.append(replace(e, time=timing(e.time)[0], hits=hits))
+    slides = []
+    for s in chart.slides:
+        head, _, _, wait, travel = timing(s.head, wait=s.wait, travel=s.duration)
+        # Explicitly timed chains use each leg's share of the total travel.
+        legs = tuple(replace(leg, seconds=timing(travel=leg.seconds)[4]) if leg.seconds else leg
+                     for leg in s.legs)
+        slides.append(replace(s, head=head, wait=wait, duration=travel, legs=legs))
+    return replace(chart, tempos=tempos, events=events, slides=slides,
+                   end=timing(chart.end)[0]), rate
 
 
 def last_error():
@@ -112,6 +154,14 @@ class SlidePath:
                     raise ValueError(f"无法定位串联滑条折点 {self.description}")
                 self.knots.append((join,elapsed/slide.duration))
             self.knots.append((len(self.guides)-1,1.))
+
+    def retime(self,slide):
+        # Scale changes every leg by the same factor. Their shares, the
+        # geometry and the native judge areas stay valid across speed changes.
+        if self.source is slide:
+            return
+        self.source=slide
+        self.rotation=self.lib.mp_rotation(self.id,slide.duration)
 
     def frame(self, age, speed, offset, result=None):
         b = result if result is not None else Buffer()

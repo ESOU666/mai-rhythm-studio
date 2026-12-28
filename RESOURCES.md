@@ -41,6 +41,8 @@
 
 如果提示缺图，先检查有没有多套一层 `skin/skin/`。同包的 `skin-deluxe` 只包含部分贴图，单独选它会缺图。已有其他皮肤时，可以直接在左侧「谱面皮肤」和「击打音效」里分别选文件夹，保留原来的默认设置。
 
+开头的预备拍用 `sounds/sfx/answer_clock.wav`，也认 `clock.wav`。音量跟「应答拍手」一起调。没有这个文件也能正常播放和导出，只是开头不打拍。
+
 ## 已有 MajdataPlay 资源
 
 从 [StreamingAssets](https://github.com/TeamMajdata/MajdataPlay/tree/6d25b0b2f13987bea4e2ce6fc6172880ff687c4b/Assets/StreamingAssets) 里选 `Skins/default` 和 `SFX`，或者把内容复制到曲库的默认目录。使用前请看[上游的素材说明](https://github.com/TeamMajdata/MajdataPlay#license-and-asset-rights)。

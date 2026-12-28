@@ -6,7 +6,7 @@ body:
     id: version
     attributes:
       label: 应用版本、系统和芯片
-      placeholder: v1.0.0 / macOS 15.5 / Apple M2
+      placeholder: v1.1.0 / macOS 15.5 / Apple M2
     validations:
       required: true
   - type: textarea

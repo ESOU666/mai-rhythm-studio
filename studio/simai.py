@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from fractions import Fraction as F
 from pathlib import Path
 import re
+from .notes import TAP, HOLD, BREAK, TOUCH, category
 
 
 @dataclass(frozen=True)
@@ -82,22 +83,14 @@ class Chart:
         return t + (beat-b)*60/bpm
 
     def count(self):
-        taps = holds = touches = breaks = 0
+        counts={TAP:0,HOLD:0,TOUCH:0,BREAK:0}
         for e in self.events:
             for h in e.hits:
-                if h.brk:
-                    breaks += 1
-                elif h.held:
-                    holds += 1
-                elif h.touch:
-                    touches += 1
-                else:
-                    taps += 1
+                counts[category(h)]+=1
         slide_breaks = sum(s.brk for s in self.slides)
-        slides = len(self.slides)-slide_breaks
-        breaks += slide_breaks
-        return dict(tap=taps, hold=holds, slide=slides, touch=touches, brk=breaks,
-                    total=taps+holds+touches+breaks+slides)
+        return dict(tap=counts[TAP],hold=counts[HOLD],touch=counts[TOUCH],
+                    slide=len(self.slides)-slide_breaks,brk=counts[BREAK]+slide_breaks,
+                    total=sum(counts.values())+len(self.slides))
 
 
 def read_text(file):

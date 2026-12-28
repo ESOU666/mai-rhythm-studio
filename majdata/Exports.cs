@@ -12,10 +12,33 @@ internal static unsafe class Exports
     [ThreadStatic] static EachLineDrop each;
     [ThreadStatic] static TouchDrop touch;
     [ThreadStatic] static TouchHoldDrop touchHold;
+    [ThreadStatic] static SimaiChart timingRow;
     [ThreadStatic] static string error;
 
     [UnmanagedCallersOnly(EntryPoint="mp_abi")]
-    public static int Version() => 2;
+    public static int Version() => 3;
+
+    // Preserve the double-precision positions, including long songs and
+    // fractional tempos. Scale mutates only the adapter's temporary row.
+    [UnmanagedCallersOnly(EntryPoint="mp_scale")]
+    public static void Scale(float rate,double timing,double bpm,double hold,double wait,
+                             double travel,double* output)
+    {
+        var chart=timingRow??=new();
+        var point=chart.NoteTimings[0];
+        var note=point.Notes[0];
+        point.Timing=timing;
+        point.Bpm=bpm;
+        note.HoldTime=hold;
+        note.SlideStartTime=wait;
+        note.SlideTime=travel;
+        chart.Scale(rate);
+        output[0]=point.Timing;
+        output[1]=point.Bpm;
+        output[2]=note.HoldTime;
+        output[3]=note.SlideStartTime;
+        output[4]=note.SlideTime;
+    }
 
     [UnmanagedCallersOnly(EntryPoint="mp_metrics")]
     public static void Metrics(float level,float touchLevel,float* output)
@@ -77,6 +100,13 @@ internal static unsafe class Exports
 
     [UnmanagedCallersOnly(EntryPoint="mp_drop")]
     public static void Drop(nint handle) => GCHandle.FromIntPtr(handle).Free();
+
+    [UnmanagedCallersOnly(EntryPoint="mp_rotation")]
+    public static float Rotation(nint handle,float seconds)
+    {
+        var slide=(SlideBase)GCHandle.FromIntPtr(handle).Target;
+        return NoteLoader.Rotation(seconds,slide.RotateLength);
+    }
 
     [UnmanagedCallersOnly(EntryPoint="mp_describe")]
     public static void Describe(nint handle,int which,float* output)

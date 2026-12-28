@@ -23,6 +23,24 @@ def touch_duration(value):
     return 3.209385682*level(value,"触摸")**(-.9549621752)
 
 
+def slide_level(value):
+    try:
+        value=float(value)
+    except (TypeError,ValueError):
+        raise ValueError("星星流速需要数字")
+    if not -1.0<=value<=1.0 or abs(value*10-round(value*10))>1e-7:
+        raise ValueError("星星流速范围为 -1.0 到 +1.0，每档 0.1")
+    return round(value*10)/10
+
+
+def slide_lead(approach, delay, offset):
+    # Port of Lxns-Network getSlideAppearanceStartMs (MIT, LXNS-LICENSE.txt).
+    # The 21 positions divide the entire approach window, not seconds.
+    # Even the last position lets the track appear before the head is hit.
+    index=round((slide_level(delay)+1)*10)
+    return approach*(21-index)/21-offset
+
+
 def nearest_speed(pixels_per_second, radius=213.):
     if not math.isfinite(pixels_per_second) or pixels_per_second<=0:
         raise ValueError("速度必须为正数")

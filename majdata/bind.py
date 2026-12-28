@@ -52,6 +52,9 @@ def generate():
              "using System.Runtime.CompilerServices;\nusing System.Runtime.InteropServices;\n"]
     def group(declaration, *blocks):
         parts.extend((declaration+"\n{\n", *blocks, "}\n"))
+    group("internal static class SimaiProcessExtensions",
+          extract("Assets/Scripts/Misc/Extensions/SimaiProcessExtensions",
+                  "public static SimaiChart Scale("))
     group("internal static class SensorExtensions",
           methods("Assets/Scripts/IO/Base/Extensions/SensorAreaExtensions",
                   "public static SensorArea Diff(", "public static SensorGroup GetGroup(",

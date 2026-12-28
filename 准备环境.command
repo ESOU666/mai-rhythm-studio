@@ -17,8 +17,8 @@ echo "[1/5] Python dependencies"
 echo "[2/5] .NET NativeAOT · MajdataFrames"
 source tools/dotnet-sdk.sh
 .venv/bin/python majdata/build.py
-echo "[3/5] C++ · MaiTempo"
-.venv/bin/python studio/native/tempo/build.py
+echo "[3/5] C++ · MaiTempo / MaiRaster"
+.venv/bin/python studio/native/build.py
 echo "[4/5] Python tests"
 .venv/bin/python -m unittest discover -s tests -q
 echo "[5/5] Swift · Mai Rhythm Studio"

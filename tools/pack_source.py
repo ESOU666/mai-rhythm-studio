@@ -15,7 +15,8 @@ ALLOWED={".md",".sh",".py",".swift",".c",".cpp",".h",".cs",".csproj",".plist",
          ".txt",".json",".yml",".yaml"}
 SPECIAL={"docs/welcome.png","docs/tsunagite.png","mac/Studio.icns","studio/fonts/SourceCodePro-Regular.ttf","majdata/upstream/LICENSE"}
 NEEDED={"LICENSE","README.md","VERSION","majdata/upstream/LICENSE","majdata/upstream/SOURCE.json",
-        "studio/fonts/OFL.md","studio/native/tempo/LICENSE.txt",
+        "studio/native/build.py","studio/native/raster.cpp","studio/raster.py",
+        "studio/fonts/OFL.md","studio/LXNS-LICENSE.txt","studio/native/tempo/LICENSE.txt",
         "studio/native/tempo/signalsmith-linear/LICENSE.txt","examples/And-Revive/LICENSE.md",
         "examples/And-Revive/maidata.txt","THIRD_PARTY.md","RESOURCES.md"}
 PRIVATE=re.compile(rb'(/' rb'Users/[^/\s]+/|/' rb'Volumes/[^/\s]+/|-----BEGIN [A-Z ]*PRIVATE KEY-----'

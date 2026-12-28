@@ -14,6 +14,8 @@
 
 `--info` 输出 JSON，单张谱是一个对象，多张谱是数组。`warnings` 记录兼容模式下的提示，`missing_skin_slots` 和 `missing_sound_slots` 分别列出缺少的贴图和键音。
 
+`score_details` 中的 `tap_great`、`break_50`、`break_100` 是扣掉的达成率百分点。`sss_plus` 是 SSS+ 容错折合的 TAP GREAT 数，`whole_greats` 是整粉上限。没有 BREAK 的自制谱只列 TAP GREAT 扣分，其余值为 `null`。
+
 `--analysis analysis` 会把结果写进 `analysis/`。看物量用 `analysis.json`，查分音和等效 BPM 用 `events.csv`，核对原谱和键音时间用 `raw.csv` 和 `sounds.csv`。
 
 ## 导出片段
@@ -31,18 +33,32 @@ library="$HOME/Documents/simai-song-packs"
 |---|---|
 | `-d auto`, `-d 5`, `-d 6`, `-d all` | 自动选难度、紫谱、白谱、全部已有难度 |
 | `--layout rhythm`, `--layout focus` | 节奏解析、谱面近景 |
+| `--hide tap,hold,touch,break` | 只看滑条和移动星星。可隐藏 `tap`、`hold`、`slide`、`touch`、`break`、`guides`（引导线）、`effects`（击打特效），用英文逗号分隔。保留全谱键音与统计 |
 | `--batch` | 批量处理指定目录下的 `maidata.txt` |
 | `--audio`, `--artwork` | 手动指定原曲和曲绘 |
 | `--start`, `--end`, `--duration` | 按原曲时间填起点、终点或时长，可用秒数或分:秒。终点和时长二选一 |
 | `--export-speed` | 导出倍速，0.25× 到 4×，保持原曲音高 |
+| `--keep-note-speed` | 变速时保持拍击和触摸流速。省略时音符跟着歌曲一起变速 |
 | `--tap-speed`, `--touch-speed` | 拍击和触摸流速，1.00 到 10.00，每档 0.25 |
+| `--slide-delay` | 星星流速，−1.0 到 +1.0，每档 0.1，默认 +0。负数提前亮轨，正数推迟亮轨 |
+| `--slide-offset` | 在星星流速的基础上按秒微调亮轨时机，范围 −0.5 到 +0.5 秒，正数推迟 |
 | `--speed` | 只调底栏滚速 |
 | `--hit-volume 0` | 关闭击打音效。有原曲时也可以用 `--mode track` 只保留原曲 |
+| `--count-in` | `auto` 尽量在前奏里打拍，`before` 固定在曲前，`off` 关闭预备拍 |
+| `--clock-count` | 手动指定预备拍数，0 到 64，默认跟谱 |
 | `--still 39.458 -o frame.png` | 导出第 39.458 秒的画面 |
 | `--settings` | 指定 JSON 标注文件 |
 | `--compat` | 用兼容模式解析谱面 |
 | `--no-discover` | 只用手动指定的文件 |
 | `--help` | 查看全部参数 |
+
+例如加上 `--export-speed 0.75 --keep-note-speed --slide-delay -0.3`，歌曲放慢到 0.75 倍，拍击和触摸保持设定流速，SLIDE 提早三档亮轨。起滑、收尾和键音仍跟着歌曲走。单曲标注也可设置 `slide_delay` 和 `slide_offset`。外部确认视频里的音符已经录好，只能跟随视频倍速。
+
+## 开头的预备拍
+
+拍数优先用 `--clock-count`，其次是标注里的 `clock_count`，再读谱面的 `&clock_count`。写 0 就不响。都没写时，若首段从第 0 拍开始，取 `meter` 标出的首小节整数拍数，否则用 4。像 `{16}` 这样的分音指令不影响拍数。
+
+拍速取第一颗音符所在位置的 BPM。例如 120 BPM 的三拍相隔 0.5 秒。第一颗音符在 1.5 秒或之后，就从原曲 0 秒开始打拍。更早出键时，预备拍提前到曲前，原曲和谱面仍然对齐。变速会一起改变拍速。指定 `--start` 或 `--end` 截取片段时不打预备拍。
 
 ## 扫键、伪双押与拍号
 

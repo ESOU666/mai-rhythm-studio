@@ -23,7 +23,7 @@ class DistributionTests(TestCase):
 
     def test_exclude_local_assets_and_outputs(self):
         for name in ("studio/assets/SFX/answer.wav","studio/assets/sha256.json",
-                     "studio/native/osx-arm64/MaiTempo.dylib","examples/old.png",
+                     "studio/native/osx-arm64/MaiTempo.dylib","studio/native/osx-arm64/MaiRaster.dylib","examples/old.png",
                      "tests/song.adx","exports/movie.mp4","tools/maidata.txt",
                      "examples/another/maidata.txt",".local-only/README.md"):
             self.assertFalse(pack_source.allowed(name),name)

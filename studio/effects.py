@@ -1,5 +1,6 @@
 """Play the user's MajdataPlay SFX at chart-sample precision."""
 from functools import lru_cache
+from bisect import bisect_left
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile, BadZipFile
 from io import BytesIO
@@ -21,8 +22,9 @@ GAINS = {key: .3*.71 for key in ("tap_perfect","tap_ex","touch","break_tap","bre
                                  "slide","slide_break_start","slide_break_slide",
                                  "touch_hold_riser","touch_hanabi")}
 GAINS["answer"] = .8*.71
+CLOCK_KEYS = ("answer_clock","clock")
 NAMES = set(GAINS) | {"tap", "each", "hold", "release", "slide_end", "star",
-                      "firework", "fire", "thold", "exring", "clock", "answer_clock"}
+                      "firework", "fire", "thold", "exring", *CLOCK_KEYS}
 SUPPORTED = {name+suffix for name in NAMES for suffix in FORMATS}
 
 
@@ -126,7 +128,7 @@ class Cue(NamedTuple):
     until: Optional[int] = None
 
 
-def schedule(tl, files=None):
+def schedule(tl, files=None, *, include_clock=True):
     """One voice per sound slot and PCM sample, including unmerged chart hits.
 
     A simultaneous TOUCH and TAP use independent voices. A pair of identical
@@ -137,6 +139,12 @@ def schedule(tl, files=None):
     slots = {}
     onsets = set()
     replaced = set()
+    if include_clock and tl.clock_times:
+        key=next((name for name in CLOCK_KEYS if name in files),None)
+        if key:
+            for t in tl.clock_times:
+                at=round(t*SR)
+                slots[at,key]=Cue(at,key,GAINS["answer"]*tl.answer_volume,True)
 
     def put(at, key, *aliases, until=None, volume=None, primary=False):
         local = next((k for k in (*aliases, key) if k in files), None)
@@ -215,50 +223,67 @@ def events(tl, files=None):
     return [(e.at, e.key, e.gain, e.local) for e in schedule(tl, files)]
 
 
-def audio_blocks(tl, start, duration, files=None, volume=1., rate=1., block_size=4*SR):
+def audio_blocks(tl, start, duration, files=None, volume=1., rate=1., block_size=4*SR,*,cues=None):
     begin = round(start*SR)
     length = math.ceil(duration*SR)
     clips = {}
     pending = []
-    for cue in schedule(tl, files):
-        i = round((cue.at-begin)/rate)
-        if not -MAX_SECONDS*SR < i < length or not cue.gain or not volume:
-            continue
-        path = files[cue.key] if cue.local else bundled().get(cue.key)
-        if path is None:
-            raise ValueError(f"缺少击打音效 {cue.key}，请选择音效目录或 ZIP（--sounds），"
-                             "也可放入曲库的 sounds/sfx 或将击打音量设为 0。")
-        if path not in clips:
-            clips[path] = sound(path)
-        data = clips[path]
-        gate = None if cue.until is None else round((cue.until-begin)/rate)-i
-        if gate is not None and gate<=0:
-            continue
-        if gate is not None and len(data) > gate:
-            # Apply the fade before slicing to make seeking sample-exact.
-            data = data[:gate].copy()
-            fade = min(len(data), round(.012*SR))
-            data[-fade:] *= np.linspace(1, 0, fade, dtype="f")[:, None]
-        if i+len(data) > 0:
-            pending.append((i, data, volume*cue.gain))
-    pointer = 0
+    if not volume:
+        cues=()
+    elif cues is None:
+        cues=schedule(tl,files)
+    # Seeking needs only the preceding sample tails, not the whole chart.
+    pointer=bisect_left(cues,(math.floor(begin-MAX_SECONDS*SR*rate),))
     for lo in range(0, length, block_size):
         hi = min(length, lo+block_size)
         buf = np.zeros((hi-lo, 2), np.float32)
-        while pointer < len(pending) and pending[pointer][0]+len(pending[pointer][1]) <= lo:
-            pointer += 1
-        for n in range(pointer, len(pending)):
-            at, data, gain = pending[n]
-            if at >= hi:
+        # Only materialise voices that can reach this block. A seek or a short
+        # practice loop shouldn't decode every later sound in the song.
+        while pointer<len(cues):
+            cue=cues[pointer]
+            i=round((cue.at-begin)/rate)
+            if i>=hi:
                 break
+            pointer+=1
+            if i<=lo-MAX_SECONDS*SR or not cue.gain:
+                continue
+            gate=None if cue.until is None else round((cue.until-begin)/rate)-i
+            if gate is not None and (gate<=0 or i+gate<=lo):
+                continue
+            path=files[cue.key] if cue.local else bundled().get(cue.key)
+            if path is None:
+                raise ValueError(f"缺少击打音效 {cue.key}，请选择音效目录或 ZIP（--sounds），"
+                                 "也可放入曲库的 sounds/sfx 或将击打音量设为 0。")
+            if path not in clips:
+                clips[path]=sound(path)
+            data=clips[path]
+            if i+len(data)<=lo:
+                continue
+            fade=0
+            if gate is not None and len(data)>gate:
+                data=data[:gate]
+                fade=min(len(data),round(.012*SR))
+            pending.append((i,data,volume*cue.gain,fade))
+        tails=[]
+        for at,data,gain,fade in pending:
+            if at+len(data)>hi:
+                tails.append((at,data,gain,fade))
             x, y = max(at, lo), min(at+len(data), hi)
             if x < y:
-                buf[x-lo:y-lo] += data[x-at:y-at]*gain
+                part=data[x-at:y-at]
+                release=at+len(data)-fade
+                if fade and y>release:
+                    part=part.copy()
+                    envelope=np.linspace(1,0,fade,dtype="f")
+                    a=max(x,release)
+                    part[a-x:]*=envelope[a-release:y-release,None]
+                buf[x-lo:y-lo] += part*gain
+        pending=tails
         high = np.abs(buf) > .64
         buf[high] = np.sign(buf[high])*(.64+.19*np.tanh((np.abs(buf[high])-.64)/.19))
         yield buf
 
 
-def write_hits(w, tl, start, duration, files, volume, rate=1.):
-    for buf in audio_blocks(tl, start, duration, files, volume, rate):
+def write_hits(w, tl, start, duration, files, volume, rate=1., *, cues=None):
+    for buf in audio_blocks(tl, start, duration, files, volume, rate, cues=cues):
         w.writeframesraw((buf*32767).astype("<i2").tobytes())

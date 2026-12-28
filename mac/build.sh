@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target="${STUDIO_APP:-Mai Rhythm Studio.app}"
-for file in studio/native/osx-arm64/{MaiTempo,MajdataFrames}.dylib .venv/bin/python; do
+for file in studio/native/osx-arm64/{MaiTempo,MaiRaster,MajdataFrames}.dylib .venv/bin/python; do
     if [[ ! -f "$file" ]]; then
         echo "缺少 $file。请先运行 bash 准备环境.command" >&2
         exit 1
@@ -32,12 +32,14 @@ cp make.py "$engine/"
 mkdir -p "$engine/studio/native/osx-arm64" "$engine/studio/fonts"
 cp studio/*.py "$engine/studio/"
 cp studio/fonts/{OFL.md,SourceCodePro-Regular.ttf} "$engine/studio/fonts/"
-cp studio/native/osx-arm64/{MaiTempo,MajdataFrames}.dylib "$engine/studio/native/osx-arm64/"
+cp studio/native/osx-arm64/{MaiTempo,MaiRaster,MajdataFrames}.dylib "$engine/studio/native/osx-arm64/"
+cp studio/native/{build.py,raster.cpp} "$engine/studio/native/"
 cp studio/native/{DOTNET-LICENSE,DOTNET-NOTICES,MAJDATAPLAY-LICENSE}.txt "$engine/studio/native/"
 cp -R studio/native/tempo "$engine/studio/native/"
 cp RESOURCES.md "$bundle/Resources/"
 cp LICENSE THIRD_PARTY.md VERSION "$bundle/Resources/"
 mkdir -p "$engine/licenses"
+cp studio/LXNS-LICENSE.txt "$engine/licenses/"
 cp majdata/upstream/LICENSE "$engine/licenses/MajdataPlay-GPL-3.0.txt"
 cp majdata/upstream/SOURCE.json "$engine/licenses/MajdataPlay-sources.json"
 if [ -f majdata/README.md ]; then cp majdata/README.md "$engine/licenses/MajdataPlay-integration.md"; fi
@@ -69,7 +71,7 @@ if [[ -n "${MAI_RELEASE_MEDIA:-}" ]]; then
     done
     /usr/libexec/PlistBuddy -c 'Set :LSMinimumSystemVersion 14.0' "$bundle/Info.plist"
 fi
-swiftc -import-objc-header mac/Shared.h -parse-as-library -module-cache-path "${CLANG_MODULE_CACHE_PATH:-${TMPDIR:-/tmp}/mai-swift-modules}" -target "$(uname -m)-apple-macosx13.0" -sdk "$(xcrun --show-sdk-path)" mac/Main.swift mac/Studio.swift mac/Library.swift mac/Live.swift mac/PreviewView.swift -O -o "$bundle/MacOS/MaiRhythm"
+swiftc -import-objc-header mac/Shared.h -parse-as-library -module-cache-path "${CLANG_MODULE_CACHE_PATH:-${TMPDIR:-/tmp}/mai-swift-modules}" -target "$(uname -m)-apple-macosx13.0" -sdk "$(xcrun --show-sdk-path)" mac/Main.swift mac/Studio.swift mac/Practice.swift mac/Library.swift mac/Live.swift mac/PreviewView.swift -O -o "$bundle/MacOS/MaiRhythm"
 find "$engine" -type d -name __pycache__ -prune -exec rm -rf {} +
 if find "$engine" -type f \( -iname '*.mp4' -o -iname '*.mov' -o -iname '*.adx' -o -iname '*.wav' -o -iname '*.ogg' -o -iname '*.mp3' -o -iname '*.png' -o -iname '*.hits.flac' -o -iname 'maidata.txt' \) -print -quit | grep -q .; then
     echo "应用内发现曲包或演示媒体，已停止打包。" >&2

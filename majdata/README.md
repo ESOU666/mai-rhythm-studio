@@ -1,6 +1,6 @@
 # MajdataPlay 离屏帧库
 
-本项目使用 [TeamMajdata/MajdataPlay 的 6d25b0b 版本](https://github.com/TeamMajdata/MajdataPlay/tree/6d25b0b2f13987bea4e2ce6fc6172880ff687c4b)。[上游清单](upstream/SOURCE.json)记录了 44 个文件的来源和摘要，含上游 [GPL 第三版许可](upstream/LICENSE)。以下接入工作完成于 2026 年 12 月 20 日。
+本项目使用 [TeamMajdata/MajdataPlay 的 6d25b0b 版本](https://github.com/TeamMajdata/MajdataPlay/tree/6d25b0b2f13987bea4e2ce6fc6172880ff687c4b)。[上游清单](upstream/SOURCE.json)记录了 45 个文件的来源和摘要，含上游 [GPL 第三版许可](upstream/LICENSE)。
 
 ## 音符和滑条的渲染方式
 
@@ -11,15 +11,23 @@
 
 整个播放器的 Unity 场景、硬件输入、成绩判定、UI、后处理与粒子运行时均未打包。Simai 时间解析、按采样点混音、原曲及封面合成、反馈光圈与烟花、节奏底栏由本工程负责。音频事件参考 [NoteAudioManager](https://github.com/TeamMajdata/MajdataPlay/blob/6d25b0b2f13987bea4e2ce6fc6172880ff687c4b/Assets/Scripts/Scenes/Game/NoteControllers/NoteAudioManager.cs)，直接读取用户提供的 WAV。皮肤和音效需要[单独配置](../RESOURCES.md)，素材授权与代码许可分开。
 
+## 变速与星星流速
+
+开启「保持谱面流速」时，使用上游 [SimaiProcessExtensions.Scale](upstream/Assets/Scripts/Misc/Extensions/SimaiProcessExtensions.cs#L12-L26) 换算音符时刻、BPM、长按和滑条时长。每个渲染进程只在倍速变化时生成一份临时谱面，拍击和触摸仍用原来的流速。关闭后直接按歌曲进度绘制。两种模式共用原谱时间轴，选段、分音和键音位置不变。
+
+星星流速使用[落雪的 21 档亮轨时机](../THIRD_PARTY.md)，按拍击音符从出现到命中的时长换算。默认 +0 提前 11/21，−1.0 提前整个时长，+1.0 提前 1/21。换算结果传给 MajdataPlay 的滑条淡入逻辑，普通滑条和扇形都生效。
+
 ## 重新编译
 
-公开源码不附带预编译库。推荐先在仓库根目录运行 `bash 准备环境.command`，完成依赖安装、两份原生库、测试及应用构建。以下是已安装匹配 SDK 时的单独重建步骤。当前验证环境为 Apple Silicon、.NET SDK 10.0.405 和 Apple Command Line Tools，启用 NativeAOT。请在工程根目录执行。
+公开源码不附带预编译库。推荐在仓库根目录运行 `bash 准备环境.command`，安装依赖、编译原生库、运行测试并生成应用。已安装匹配的 SDK 时，也可以在仓库根目录单独编译。当前验证环境为 Apple Silicon、.NET SDK 10.0.405 和 Apple Command Line Tools，启用 NativeAOT。
 
 ```sh
 .venv/bin/python majdata/build.py
-.venv/bin/python studio/native/tempo/build.py
+.venv/bin/python studio/native/build.py
 .venv/bin/python -m unittest discover -s tests -q
 bash mac/build.sh
 ```
+
+`MajdataFrames` 计算音符运动，`MaiTempo` 处理变速，`MaiRaster` 负责把二倍分辨率的谱面图层合成到画面上。合成前会用 Skia 校准采样位置。如果采样不匹配，程序会继续用 Skia 绘制。
 
 首次构建需要 NuGet 还原。已还原后可以使用 `python3 majdata/build.py --no-restore`。本地生成文件位于 `majdata/Generated`、`majdata/obj` 和 `majdata/bin`。运行成片工具无需 Unity、浏览器、Node.js 或 .NET 运行时。本机库附带 [.NET 许可](../studio/native/DOTNET-LICENSE.txt) 和[第三方声明](../studio/native/DOTNET-NOTICES.txt)。

@@ -20,7 +20,7 @@ def validate_speed(rate):
 def native():
     path=binary().with_name("MaiTempo"+binary().suffix)
     if not path.exists():
-        raise RuntimeError("未找到变速音频库，请执行 python studio/native/tempo/build.py")
+        raise RuntimeError("未找到变速音频库，请执行 python studio/native/build.py")
     fn=ct.CDLL(str(path)).stretch_music
     fn.argtypes=[ct.c_void_p,ct.c_int64,ct.c_int64,ct.c_void_p,ct.c_int64,ct.c_double]
     fn.restype=ct.c_int

@@ -5,13 +5,17 @@ import AVFoundation
 import UniformTypeIdentifiers
 
 private let home = Bundle.main.resourceURL!.appendingPathComponent("Engine")
-private let accent = Color(red: 0.38, green: 0.92, blue: 0.79)
-private let surface = Color(red: 0.097, green: 0.104, blue: 0.137)
+let accent = Color(red: 0.38, green: 0.92, blue: 0.79)
+let surface = Color(red: 0.097, green: 0.104, blue: 0.137)
 private let deepest = Color(red: 0.056, green: 0.061, blue: 0.081)
-private let quiet = Color(red: 0.67, green: 0.71, blue: 0.79)
-private func displayTime(_ t: Double) -> String {
+let quiet = Color(red: 0.67, green: 0.71, blue: 0.79)
+func displayTime(_ t: Double) -> String {
     let ms = Int(max(0,t)*1000+0.5)
     return String(format: "%02d:%02d.%03d",ms/60000,ms/1000%60,ms%1000)
+}
+
+private func transportTime(_ t:Double)->String {
+    t < -0.0005 ? "−"+displayTime(-t) : displayTime(t)
 }
 
 private func chartTime(_ value:String) -> Double? {
@@ -43,13 +47,23 @@ struct Summary: Decodable {
     var segments: Int
     var progress_seconds: Double
     var film_seconds: Double
+    var clock_count:Int
+    var clock_source:String
+    var clock_bpm:Double
+    var pre_roll_seconds:Double
     var metadata: [String:String]
     var counts: Counts
+    struct Score:Decodable {
+        let tap_great,break_50,break_100,sss_plus:Double?
+        let whole_greats:Int?
+    }
+    var score_details:Score
     var warnings: [String]
     var mix: String
     var tap_speed: Double
     var touch_speed: Double
     var lane_speed: Double
+    var slide_delay: Double
     var slide_offset: Double
     var samples: [String:String]
     var skin: String
@@ -65,6 +79,18 @@ struct Summary: Decodable {
 private struct Failure: LocalizedError {
     var reason:String
     var errorDescription:String? { reason }
+}
+
+// Only the transport bar needs the playhead's 20 Hz UI updates. The audio
+// clock keeps running when the bar is hidden in full-screen preview.
+final class PreviewPlayhead:ObservableObject {
+    @Published private(set) var displayed=0.0
+    var visible=true {
+        didSet { if visible {displayed=seconds} }
+    }
+    var seconds=0.0 {
+        didSet { if visible {displayed=seconds} }
+    }
 }
 
 final class StudioModel: ObservableObject {
@@ -89,7 +115,24 @@ final class StudioModel: ObservableObject {
     private var autoDifficulty=false
     @Published var rate=120
     @Published var exportSpeedText="1.00"
-    @Published var isExcerpt=false
+    @Published var keepNoteSpeed=false {
+        didSet {if oldValue != keepNoteSpeed {refreshMotion()}}
+    }
+    @Published var isExcerpt=false {
+        didSet {live?.practiceView=practiceView}
+    }
+    @Published var practice=PracticeLoop() {
+        didSet {live?.practiceView=practiceView}
+    }
+    @Published var hiddenElements=0
+    var filters:[ChartElement] {
+        ChartElement.allCases.filter{hiddenElements & $0.rawValue != 0}
+    }
+    func setHidden(_ mask:Int) {
+        guard !busy,!externalPreview,source != nil else {return}
+        hiddenElements=mask & ChartElement.allMask
+        live?.updateVisibility(hiddenElements,at:time)
+    }
     @Published var rangeStart="00:00.000"
     @Published var rangeEnd=""
     func resetRange() {
@@ -123,20 +166,63 @@ final class StudioModel: ObservableObject {
     }
     @Published var height=1080
     @Published var mode="auto"
+    @Published var countIn="auto"
+    @Published var clockCount:Int?
     @Published var noteScale=1.0
     @Published var laneScale=1.0
     @Published var tapSpeed:Double?
     @Published var touchSpeed:Double?
     @Published var laneSpeed:Double?
+    @Published var slideDelay:Double?
     @Published var slideOffset:Double?
     @Published var hitVolume=1.0
     @Published var strict = true
     @Published var adjustment="0"
     @Published var skip="0"
-    @Published var time=0.0
+    let playhead=PreviewPlayhead()
+    var time:Double {
+        get {playhead.seconds}
+        set {playhead.seconds=newValue}
+    }
     @Published var info:Summary?
+    var externalPreview:Bool {clip != nil || info?.renderer=="external"}
+    var activeNoteRate:Double {keepNoteSpeed && !externalPreview ? exportSpeed ?? 1 : 1}
+    var activeSlideDelay:Double {externalPreview ? 0 : slideDelay ?? info?.slide_delay ?? 0}
+    func refreshMotion(){
+        live?.updateMotion(noteRate:activeNoteRate,slideDelay:activeSlideDelay,at:time)
+    }
     let surface=MonitorSurface()
     @Published var hasFrame=false
+    @Published private(set) var fullScreenPreview=false
+    private weak var previewWindow:NSWindow?
+    private var enteredFullScreen=false
+
+    func toggleFullScreenPreview(){
+        if fullScreenPreview {
+            exitFullScreenPreview()
+            return
+        }
+        guard hasFrame,!busy,!problem,player==nil,let window=surface.view?.window else {return}
+        previewWindow=window
+        enteredFullScreen = !window.styleMask.contains(.fullScreen)
+        fullScreenPreview=true
+        if enteredFullScreen {window.toggleFullScreen(nil)}
+    }
+    func exitFullScreenPreview(){
+        guard fullScreenPreview else {return}
+        fullScreenPreview=false
+        if enteredFullScreen,let window=previewWindow,window.styleMask.contains(.fullScreen) {
+            window.toggleFullScreen(nil)
+        }
+        previewWindow=nil
+        enteredFullScreen=false
+    }
+    func windowLeftFullScreen(_ window:NSWindow) {
+        guard previewWindow===window else {return}
+        // Includes the green window button and the system full-screen shortcut.
+        enteredFullScreen=false
+        exitFullScreenPreview()
+    }
     @Published var previewHeight=1080
     @Published var previewFPS=120
     @Published var measuredFPS:Int?
@@ -168,9 +254,40 @@ final class StudioModel: ObservableObject {
     var started=false
 
     private let engine:URL
-    init(engine:URL = home) {
+    private let preferences:UserDefaults
+    private var restoreNotice:String?
+    init(engine:URL = home,preferences:UserDefaults = .standard) {
         self.engine=engine
+        self.preferences=preferences
         try? FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true)
+    }
+
+    func saveSession(){
+        guard let source else {return}
+        let snapshot=ChartSession(self,source:source,slot:autoDifficulty ? nil : difficulty,
+                                  position:live?.currentTime() ?? time)
+        if let data=try? JSONEncoder().encode(snapshot) {
+            preferences.set(data,forKey:ChartSession.key)
+        }
+    }
+    func restoreSession(){
+        guard source==nil,!busy,let data=preferences.data(forKey:ChartSession.key) else {return}
+        guard let saved=try? JSONDecoder().decode(ChartSession.self,from:data),
+              saved.source.isFileURL,[720,1080].contains(saved.previewHeight),
+              [30,60,120].contains(saved.previewFPS),[720,1080].contains(saved.height),
+              [30,60,120].contains(saved.fps) else {
+            preferences.removeObject(forKey:ChartSession.key)
+            return
+        }
+        guard FileManager.default.isReadableFile(atPath:saved.source.path) else {
+            status="找不到上次打开的谱面 · "+saved.source.lastPathComponent
+            return
+        }
+        autoDifficulty=saved.slot==nil
+        let missing=saved.apply(to:self)
+        restoreNotice=missing.isEmpty ? "已恢复 · "+transportTime(time) :
+            "以下资源已改为自动匹配 · "+missing.joined(separator:"、")
+        analyze()
     }
 
     func refreshLibrary(reload:Bool=false) {
@@ -249,12 +366,18 @@ final class StudioModel: ObservableObject {
         var a = [source.path,"-d",auto ? "auto" : String(difficulty),"--shift",adjustment,"--skip",skip,
                  "--mode",mode,"--height",String(height),"--fps",String(rate)]
         a += ["--layout", layout]
+        if countIn != "auto" {a += ["--count-in",countIn]}
+        if let clockCount {a += ["--clock-count",String(clockCount)]}
         if answerVolume != 1 { a += ["--answer-volume",String(answerVolume)] }
         if noteScale != 1 { a += ["--note-scale",String(noteScale)] }
         if laneScale != 1 { a += ["--lane-scale",String(laneScale)] }
         if let tapSpeed { a += ["--tap-speed",String(tapSpeed)] }
         if let touchSpeed { a += ["--touch-speed",String(touchSpeed)] }
         if let laneSpeed { a += ["--speed",String(laneSpeed)] }
+        if info != nil && !externalPreview {
+            if keepNoteSpeed {a += ["--keep-note-speed"]}
+            if let slideDelay {a += ["--slide-delay",String(slideDelay)]}
+        }
         if let slideOffset { a += ["--slide-offset",String(slideOffset)] }
         if hitVolume != 1 { a += ["--hit-volume",String(hitVolume)] }
         for (flag, url) in [("--audio",audio),("--artwork",art),("--preview",clip),("--settings",marks),
@@ -331,6 +454,7 @@ final class StudioModel: ObservableObject {
     }
 
     func fail(_ message:String) {
+        exitFullScreenPreview()
         busy=false
         encoding=false
         problem=true
@@ -371,7 +495,7 @@ final class StudioModel: ObservableObject {
     }
 
     func resetSpeed() {
-        tapSpeed=nil;touchSpeed=nil;laneSpeed=nil;slideOffset=nil
+        tapSpeed=nil;touchSpeed=nil;laneSpeed=nil;slideDelay=nil;slideOffset=nil
     }
 
     func volumeChanged(_ active: Bool) {
@@ -385,6 +509,11 @@ final class StudioModel: ObservableObject {
 
     func closeChart() {
         guard source != nil,!encoding else {return}
+        preferences.removeObject(forKey:ChartSession.key)
+        restoreNotice=nil
+        practice=PracticeLoop()
+        hiddenElements=0
+        exitFullScreenPreview()
         let pending=process
         process=nil
         if pending?.isRunning == true {pending?.interrupt()}
@@ -396,6 +525,7 @@ final class StudioModel: ObservableObject {
         time=0;difficulty=5;autoDifficulty=false;isExcerpt=false;repeatPlayback=false
         rangeStart="00:00.000";rangeEnd=""
         adjustment="0";skip="0";mode="auto";strict=true
+        countIn="auto";clockCount=nil
         noteScale=1;laneScale=1
         resetSpeed()
         if exportSpeed == nil {exportSpeedText="1.00"}
@@ -405,10 +535,14 @@ final class StudioModel: ObservableObject {
 
     func editChart(_ chart:URL) {
         guard !busy else {return}
+        restoreNotice=nil
+        practice=PracticeLoop()
+        hiddenElements=0
         lastFile=nil
         source=chart
         audio=nil;art=nil;clip=nil;marks=nil
         time=0;adjustment="0";skip="0";mode="auto"
+        countIn="auto";clockCount=nil
         noteScale=1;laneScale=1;strict=true
         resetSpeed()
         autoDifficulty=true
@@ -424,6 +558,7 @@ final class StudioModel: ObservableObject {
 
     func selectDifficulty(_ slot:Int) {
         guard !busy else {return}
+        practice=PracticeLoop()
         autoDifficulty=false
         isExcerpt=false;rangeEnd=""
         difficulty=slot
@@ -432,25 +567,47 @@ final class StudioModel: ObservableObject {
 
     func analyze() {
         guard source != nil,!busy else { return }
-        releaseLive()
         hasFrame=false
+        surface.clear()
+        info=nil
+        requestFrame()
+    }
+
+    private func loadPreview(_ data:Data,stream:LivePreview) throws {
+        let summary=try JSONDecoder().decode(Summary.self,from:data)
+        autoDifficulty=false
+        difficulty=summary.slot
+        info=summary
+        practice.normalize(duration:summary.progress_seconds)
+        let start=songStart
+        time=time==0 ? start : min(max(start,time),summary.progress_seconds)
+        if externalPreview {hiddenElements=0}
+        if summary.needsSkin {
+            releaseLive()
+            hasFrame=false
+            busy=false
+            resumeAfterLoad=false
+            status=summary.skin.isEmpty ? "选择皮肤后即可预览谱面" :
+                "皮肤缺少 "+summary.missing_skin_slots.prefix(5).joined(separator:"、")
+            return
+        }
+        status="正在载入实时预览"
+        stream.practiceView=practiceView
+        stream.firstFrame(at:time,noteRate:activeNoteRate,slideDelay:activeSlideDelay,hidden:hiddenElements)
+    }
+
+    func requestFrame() {
+        guard source != nil,!busy else {return}
+        releaseLive()
         closeMovie()
         if Double(adjustment)?.isFinite != true || Double(skip)?.isFinite != true {
             fail("偏移量需填写秒数，例如 0.035")
             return
         }
+        busy=true
+        problem=false
         status="正在检查谱面"
-        info=nil
-        // A retry after fixing missing resources or enabling compatibility
-        // must still auto-select the difficulty of a newly imported chart.
-        execute(args(auto:autoDifficulty)+["--info"]) { s in
-            let summary=try JSONDecoder().decode(Summary.self,from:Data(s.utf8))
-            self.autoDifficulty=false
-            self.difficulty=summary.slot
-            self.info=summary
-            self.time=min(self.time,summary.progress_seconds)
-            self.requestFrame()
-        }
+        openStream()
     }
 
     @Published var playing=false
@@ -463,14 +620,94 @@ final class StudioModel: ObservableObject {
     private var resumeAfterSeek=false
 
     var canPlay:Bool {
-        info != nil && !busy && !problem && exportSpeed != nil && rangeWarning==nil &&
+        info != nil && !busy && !problem && exportSpeed != nil && (practice.active != nil || rangeWarning==nil) &&
         info?.ready==true && player==nil && live != nil
+    }
+    private var playbackRange:Range<Double>? {practice.active ?? selectedRange}
+    private var practiceView:Bool {isExcerpt || practice.active != nil}
+    private var songStart:Double {
+        practiceView ? 0 : -(info?.pre_roll_seconds ?? 0)
+    }
+    func setExcerpt(_ on:Bool) {
+        guard on != isExcerpt else {return}
+        pauseLive()
+        isExcerpt=on
+        if on && rangeEnd.isEmpty {resetRange()}
+        if time<=0 {time=songStart}
+        live?.seek(time)
+    }
+
+    func setCountIn(_ position:String,beats:Int?){
+        guard !busy else {return}
+        countIn=position
+        clockCount=beats
+        if time<0 {time=0}
+        analyze()
+    }
+
+    func markLoop(_ start:Bool){
+        guard let info,!busy,!problem,player==nil else {return}
+        let at=min(info.progress_seconds,live?.currentTime() ?? time)
+        var next=practice
+        if start {next.a=at} else {next.b=at}
+        next.normalize(duration:info.progress_seconds)
+        if next.a != nil && next.b != nil && next.range==nil {
+            status="起点和终点至少间隔 0.01 秒"
+            return
+        }
+        next.enabled=next.range != nil
+        applyLoop(next)
+    }
+    func clearLoop(){applyLoop(PracticeLoop())}
+    func toggleRepeat(){
+        guard !busy,info != nil else {return}
+        if practice.range != nil {
+            var next=practice
+            next.enabled.toggle()
+            applyLoop(next)
+        } else if practice.hasPoint {markLoop(practice.a==nil)}
+        else {repeatPlayback.toggle()}
+    }
+    private func applyLoop(_ next:PracticeLoop) {
+        guard !busy,practice != next else {return}
+        let changed=practice.active != next.active
+        let resume=playing && changed
+        if resume {playing=false;live?.pause(redraw:false)}
+        practice=next
+        if next.hasPoint {repeatPlayback=false}
+        if let range=next.active,!range.contains(time) {time=range.lowerBound}
+        if resume {playLive()}
+        else if changed && !playing {live?.seek(time)}
+        if !next.hasPoint {status="已清除起止点"}
+        else if next.range==nil {status=next.a != nil ? "按 ] 设置终点" : "按 [ 设置起点"}
+        else if next.enabled,let r=next.range {
+            status="区间循环 · "+String(format:"%.3f 秒",r.upperBound-r.lowerBound)
+        } else {status="已关闭区间循环"}
+    }
+    func copyLoopToExcerpt(){
+        guard let r=practice.range,!busy else {return}
+        pauseLive()
+        rangeStart=displayTime(r.lowerBound)
+        rangeEnd=displayTime(r.upperBound)
+        setExcerpt(true)
+        status="已将循环区间设为导出片段"
+    }
+    func practiceKey(_ key:UInt16)->Bool {
+        guard !busy,!scrubbing,info?.ready==true,player==nil,!problem else {return false}
+        switch key {
+        case 33:markLoop(true)     // [
+        case 30:markLoop(false)    // ]
+        case 37:toggleRepeat()     // L
+        case 42:clearLoop()        // backslash
+        default:return false
+        }
+        return true
     }
     func pauseLive(){
         guard playing else {return}
         playing=false
         live?.pause()
-        status="已暂停 · "+displayTime(time)
+        status="已暂停 · "+transportTime(time)
     }
     private func releaseLive(){
         playing=false; scrubbing=false; resumeAfterSeek=false
@@ -479,13 +716,15 @@ final class StudioModel: ObservableObject {
     }
     func playLive(deferAudio:Bool=false){
         guard canPlay,let info,let speed=exportSpeed,let live else {return}
-        let interval=selectedRange ?? (0..<info.progress_seconds)
+        let interval=playbackRange ?? (songStart..<info.progress_seconds)
         if time<interval.lowerBound || time>=interval.upperBound-0.000001 {time=interval.lowerBound}
+        refreshMotion()
         playing=true
         status="实时播放 · \(speed)×"
         measuredFPS=nil
         surface.resetStatistics()
-        live.play(from:time,to:interval.upperBound,speed:speed,deferAudio:deferAudio)
+        live.play(from:time,to:interval.upperBound,speed:speed,deferAudio:deferAudio,
+                  loopStart:practice.active?.lowerBound,excerpt:isExcerpt)
     }
     func togglePlay(){
         surface.view?.focusPreview()
@@ -494,7 +733,7 @@ final class StudioModel: ObservableObject {
     @discardableResult
     func stepPreview(_ direction:Int,repeating:Bool=false)->Bool {
         guard direction == -1 || direction == 1,canPlay,!scrubbing,let live,let info else {return false}
-        let range=selectedRange ?? (0..<info.progress_seconds)
+        let range=playbackRange ?? (songStart..<info.progress_seconds)
         let resume=playing
         if resume {
             // Updates time from the audio clock synchronously before stepping.
@@ -502,24 +741,25 @@ final class StudioModel: ObservableObject {
             live.pause(redraw:false)
         }
         time=min(range.upperBound,max(range.lowerBound,time+Double(direction)))
+        if resume && practice.active != nil && time>=range.upperBound {time=range.lowerBound}
         if resume && time < range.upperBound-0.000001 {
             playLive(deferAudio:repeating)
         } else {
             live.seek(time)
-            status="已定位 · "+displayTime(time)
+            status="已定位 · "+transportTime(time)
         }
         return true
     }
     func restartLive(){
         let resume=playing
         pauseLive()
-        time=selectedRange?.lowerBound ?? 0
+        time=playbackRange?.lowerBound ?? songStart
         if resume {playLive()}
-        else {live?.seek(time);status="已定位 · "+displayTime(time)}
+        else {live?.seek(time);status="已定位 · "+transportTime(time)}
     }
     func seekChanged(_ seconds:Double){
         if playing {beginScrub()}
-        time=seconds
+        time=seconds==0 ? songStart : seconds
         live?.seek(time,precise:!scrubbing)
     }
     private func beginScrub(){
@@ -535,39 +775,31 @@ final class StudioModel: ObservableObject {
         if active {beginScrub();return}
         surface.view?.focusPreview()
         scrubbing=false
+        if let active=practice.active,!active.contains(time) {practice.enabled=false}
         let resume=resumeAfterSeek
         resumeAfterSeek=false
         if resume {playLive()}
-        else {live?.seek(time);status="已定位 · "+displayTime(time)}
+        else {live?.seek(time);status="已定位 · "+transportTime(time)}
     }
     func rateChanged(){
         if playing {
             pauseLive()
             if exportSpeed != nil {playLive()}
+        } else if exportSpeed != nil {
+            refreshMotion()
         }
     }
 
-    func requestFrame() {
-        guard source != nil,info != nil,!busy else {return}
-        closeMovie()
-        releaseLive()
-        if let summary=info,summary.needsSkin {
-            hasFrame=false
-            problem=false
-            status=summary.skin.isEmpty ? "选择皮肤后即可预览谱面" :
-                "皮肤缺少 "+summary.missing_skin_slots.prefix(5).joined(separator:"、")
-            return
-        }
-        busy=true
-        problem=false
-        status="正在载入实时预览"
+    private func openStream() {
         do {
-            let stream=try LivePreview(home:engine,temp:temp,arguments:args(),height:previewHeight,fps:previewFPS,surface:surface)
+            let stream=try LivePreview(home:engine,temp:temp,arguments:args(auto:autoDifficulty),height:previewHeight,fps:previewFPS,
+                                       surface:surface,noteRate:activeNoteRate,slideDelay:activeSlideDelay)
             live=stream
             stream.muted=muted
             stream.onTime={ [weak self] t in
                 guard let self else {return}
                 self.time=t
+                guard !self.fullScreenPreview else {return}
                 let fps=self.surface.measuredFPS
                 if fps != self.measuredFPS {self.measuredFPS=fps}
             }
@@ -580,7 +812,7 @@ final class StudioModel: ObservableObject {
                 guard let self else {return}
                 self.playing=false
                 if self.repeatPlayback {
-                    self.time=self.selectedRange?.lowerBound ?? 0
+                    self.time=self.selectedRange?.lowerBound ?? self.songStart
                     self.playLive()
                 } else {self.status="播放结束 · "+displayTime(self.time)}
             }
@@ -594,7 +826,9 @@ final class StudioModel: ObservableObject {
                 self.busy=false
                 let warning=self.info?.warnings.first ?? ""
                 let sound=["mix":"原曲 + 击打","study":"练习伴奏 + 击打","track":"纯原曲","answer":"纯击打"]
-                self.status=warning.isEmpty ? "就绪 · "+(sound[self.info?.mix ?? ""] ?? "本地素材")+" · 空格播放" : "兼容提示 · "+warning
+                self.status=warning.isEmpty ? "就绪 · "+(sound[self.info?.mix ?? ""] ?? "本地素材") : "兼容提示 · "+warning
+                if let notice=self.restoreNotice,warning.isEmpty {self.status=notice}
+                self.restoreNotice=nil
                 if let missing=self.info?.missing_sound_slots,!missing.isEmpty {
                     self.status="缺少击打音效 · "+missing.joined(separator:"、")
                 }
@@ -603,7 +837,12 @@ final class StudioModel: ObservableObject {
                     self.playLive()
                 }
             }
-            stream.seek(time)
+            // Keep the inspected project open for the first frame and playback.
+            // A retry still auto-selects difficulty until inspection succeeds.
+            stream.inspect{[weak self,weak stream] data in
+                guard let self,let stream,self.live===stream else {return}
+                try self.loadPreview(data,stream:stream)
+            }
         } catch {fail(error.localizedDescription)}
     }
 
@@ -658,18 +897,23 @@ final class StudioModel: ObservableObject {
             url=selected
         }
         closeMovie()
+        live?.trimIdle()
         encoding=true
         progress=0
         let title=isExcerpt ? "片段试听" : "8 秒试听"
         status=(test ? "正在生成"+title : (isExcerpt ? "正在导出片段" : "正在编码整曲"))+suffix
         var cmd=args()+["--export-speed",String(speed),"-o",url.path]
+        if !externalPreview && hiddenElements != 0 {
+            cmd+=["--hide",filters.map{$0.key}.joined(separator:",")]
+        }
         if let selection {
             let start=selection.lowerBound
             let end=test ? min(selection.upperBound,start+8*speed) : selection.upperBound
             cmd+=["--start",String(start),"--end",String(end)]
         } else if test {
             let span=8*speed
-            cmd+=["--start",String(max(0,min(time,info.progress_seconds-span))),"--duration",String(span)]
+            if time>0 {cmd+=["--start",String(max(0,min(time,info.progress_seconds-span)))]}
+            cmd+=["--duration",String(span)]
         }
         execute(cmd) {_ in
             if !test {self.lastFile=url}
@@ -747,8 +991,13 @@ private struct FlowControl:View {
     let range:ClosedRange<Double>
     let step:Double
     let format:String
+    var zeroLabel:String?=nil
     var changed:()->Void
     private var value:Double { override ?? current }
+    private func display(_ number:Double)->String {
+        if let zeroLabel,abs(number)<0.00001 {return zeroLabel}
+        return String(format:format,number)
+    }
     private func set(_ next:Double) {
         override = max(range.lowerBound,min(range.upperBound,(next * 1000).rounded()/1000))
         changed()
@@ -761,10 +1010,10 @@ private struct FlowControl:View {
             Menu {
                 ForEach(0...Int(((range.upperBound-range.lowerBound)/step).rounded()),id:\.self) {n in
                     let val=range.lowerBound+Double(n)*step
-                    Button(String(format:format,val)){set(val)}
+                    Button(display(val)){set(val)}
                 }
             } label:{
-                Text(String(format:format,value)).monospacedDigit().foregroundColor(accent)
+                Text(display(value)).monospacedDigit().foregroundColor(accent)
             }.frame(minWidth:86).accessibilityLabel(title)
             Button(action:{set(value+step)}){Image(systemName:"plus").frame(width:14)}
                 .accessibilityLabel("调高"+title).disabled(value>=range.upperBound-0.00001)
@@ -790,7 +1039,7 @@ private struct SoundLibrary: View {
         Sample("绝赞击打","break_tap"), Sample("绝赞奖励","break"),
         Sample("绝赞滑条启动","slide_break_start"), Sample("绝赞滑条完成","slide_break_slide"),
         Sample("触摸长按","touch_Hold_riser"), Sample("烟花","touch_hanabi"),
-        Sample("应答拍手","answer")
+        Sample("应答拍手","answer"), Sample("开头预备拍","answer_clock")
     ]
     private let rows:[Sample]
     private let bankLabel:String
@@ -804,7 +1053,10 @@ private struct SoundLibrary: View {
                 .map{bank.appendingPathComponent($0)}.first{FileManager.default.fileExists(atPath:$0.path)} ?? bank
             for i in files.indices {
                 let id=files[i].id
-                let match=["wav","flac","ogg","mp3","m4a"].map{folder.appendingPathComponent(id+"."+$0)}
+                let ids=id=="answer_clock" ? [id,"clock"] : [id]
+                let match=ids.flatMap{key in
+                    ["wav","flac","ogg","mp3","m4a"].map{folder.appendingPathComponent(key+"."+$0)}
+                }
                     .first{FileManager.default.isReadableFile(atPath:$0.path)}
                 if let match {files[i].url=match;count+=1}
             }
@@ -891,8 +1143,103 @@ private struct SoundLibrary: View {
     }
 }
 
+private struct PreviewTransport:View {
+    @ObservedObject var m:StudioModel
+    @ObservedObject private var playhead:PreviewPlayhead
+    init(m:StudioModel) {
+        self.m=m
+        playhead=m.playhead
+    }
+    private var fullScreenButton:some View {
+        Button(action:m.toggleFullScreenPreview){
+            Image(systemName:m.fullScreenPreview ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                .font(.system(size:14,weight:.medium))
+                .frame(width:22,height:22).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(m.fullScreenPreview ? "退出全屏" : "全屏预览")
+            .help(m.fullScreenPreview ? "退出全屏 (Esc)" : "全屏预览")
+            .disabled(!m.fullScreenPreview && (!m.hasFrame || m.busy || m.problem))
+    }
+    var body:some View {
+        HStack(spacing:9){
+            Button(action:m.restartLive){
+                Image(systemName:"backward.end.fill").frame(width:16)
+            }.buttonStyle(.plain).disabled(!m.canPlay)
+                .accessibilityLabel("回到起点").help("回到当前片段或整曲的起点")
+            Button(action:m.togglePlay) {
+                Label(m.playing ? "暂停" : "播放",systemImage:m.playing ? "pause.fill":"play.fill")
+                    .frame(minWidth:56)
+            }.buttonStyle(.borderedProminent).controlSize(.regular).keyboardShortcut(.space,modifiers:[])
+                .disabled(!m.canPlay && !m.playing).help("空格键播放或暂停，无需导出")
+            Text(transportTime(playhead.displayed)).monospacedDigit().foregroundColor(accent)
+            Slider(value:Binding(get:{max(0,playhead.displayed)},set:m.seekChanged),in:0...max(0.01,m.info?.progress_seconds ?? 170),onEditingChanged:m.scrub)
+                .accessibilityLabel("谱面进度").disabled(m.busy || m.info?.ready != true)
+                .help("← 回退 1 秒，→ 快进 1 秒")
+                .overlay { LoopMarkers(loop:m.practice,duration:m.info?.progress_seconds ?? 0) }
+            Text(displayTime(m.info?.progress_seconds ?? 0)).monospacedDigit().foregroundColor(quiet)
+            PracticeControls(m:m)
+            Button {m.muted.toggle()} label:{
+                Image(systemName:m.muted ? "speaker.slash.fill":"speaker.wave.2.fill")
+                    .foregroundColor(m.muted ? accent : quiet).frame(width:21)
+            }.buttonStyle(.plain).accessibilityLabel(m.muted ? "取消预览静音" : "预览静音")
+                .help("仅影响实时播放，导出和系统音量不变")
+            if m.fullScreenPreview {
+                fullScreenButton.keyboardShortcut(.cancelAction)
+            } else {
+                fullScreenButton
+            }
+        }.font(.system(size:12,design:.monospaced))
+    }
+}
+
+private struct FullScreenPreview:View {
+    @ObservedObject var m:StudioModel
+    @State private var controlsVisible=true
+    @State private var overControls=false
+    @State private var lastMotion=Date()
+
+    private func showControls(force:Bool=false){
+        guard force || !controlsVisible || Date().timeIntervalSince(lastMotion)>0.2 else {return}
+        lastMotion=Date()
+        controlsVisible=true
+    }
+    var body:some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            PreviewPanel(surface:m.surface,onPracticeKey:m.practiceKey) { direction,repeating in
+                m.stepPreview(direction,repeating:repeating)
+            }.aspectRatio(16/9,contentMode:.fit)
+        }
+        .overlay(alignment:.bottom) {
+            VStack(spacing:6) {
+                if m.practice.hasPoint {LoopReadout(loop:m.practice)}
+                PreviewTransport(m:m)
+            }
+                .padding(.horizontal,18).padding(.vertical,12)
+                .background(.black.opacity(0.86),in:RoundedRectangle(cornerRadius:12))
+                .onHover { over in overControls=over;showControls(force:true) }
+                .padding(20)
+                .opacity(controlsVisible ? 1:0).allowsHitTesting(controlsVisible)
+        }
+        .onContinuousHover { phase in
+            if case .active=phase {showControls()}
+        }
+        .task(id:lastMotion) {
+            guard !overControls else {return}
+            try? await Task.sleep(nanoseconds:2_000_000_000)
+            if !Task.isCancelled && !overControls {
+                withAnimation(.easeOut(duration:0.18)){controlsVisible=false}
+            }
+        }
+        .onChange(of:controlsVisible) {m.playhead.visible=$0}
+        .onChange(of:m.practice){_ in showControls(force:true)}
+        .onAppear {m.surface.view?.focusPreview()}
+        .onDisappear {m.playhead.visible=true}
+    }
+}
+
 struct Studio: View {
-    @StateObject var m=StudioModel()
+    @ObservedObject var m:StudioModel
     @State private var audition=false
     @State private var showDetails=false
     let names = ["Easy","Basic","Advanced","Expert","Master","Re:Master","Utage"]
@@ -944,6 +1291,33 @@ struct Studio: View {
             }
     }
 
+    private var countInControls:some View {
+        let labels=["clock_count":"跟谱","meter":"拍号","default":"默认","manual":"标注"]
+        let follow=m.info.map{(labels[$0.clock_source] ?? "跟谱")+" · \($0.clock_count) 拍"} ?? "跟谱"
+        let source=["clock_count":"谱面指定","meter":"首小节拍数","default":"谱面未写拍数，默认","manual":"手动指定"]
+        let hint=m.info.map{
+            (source[$0.clock_source] ?? "跟谱")+" \($0.clock_count) 拍，开头 \(String(format:"%g",$0.clock_bpm)) BPM。"
+        } ?? ""
+        return HStack(spacing:7) {
+            label("预备拍")
+            Picker("预备拍位置",selection:Binding(get:{m.countIn},set:{
+                m.setCountIn($0,beats:m.clockCount)
+            })) {
+                Text("自动").tag("auto")
+                Text("曲前").tag("before")
+                Text("关闭").tag("off")
+            }.labelsHidden().frame(width:70)
+            Picker("预备拍数",selection:Binding(get:{m.clockCount ?? 0},set:{
+                m.setCountIn(m.countIn,beats:$0==0 ? nil : $0)
+            })) {
+                Text(m.clockCount==nil ? follow : "跟谱").tag(0)
+                Divider()
+                ForEach(1...16,id:\.self){n in Text("\(n) 拍").tag(n)}
+            }.labelsHidden().disabled(m.countIn=="off")
+        }.disabled(m.mode=="track" || m.hitVolume==0 || m.answerVolume==0)
+            .help(hint+"自动会在前奏空拍里打拍，来不及就提前到曲前。片段和起止循环不打预备拍。")
+    }
+
     @ViewBuilder private var soundControls: some View {
             AssetSelector(symbol:"speaker.wave.2",label:"击打音效",extensions:["zip"],selection:$m.sounds,changed:m.analyze,allowFolders:true,directory:m.library.banks,defaultFile:m.library.sounds)
                 .help(m.currentSounds?.path ?? "选择音效目录或 ZIP。曲库默认路径为 sounds/sfx。")
@@ -961,7 +1335,12 @@ struct Studio: View {
                 Slider(value:$m.answerVolume,in:0...2,step:0.05,onEditingChanged:m.volumeChanged)
                 Text("\(Int((m.answerVolume*100).rounded()))%").font(.caption.monospacedDigit()).frame(width:38)
             }.disabled(m.mode=="track" || m.hitVolume==0)
-                .help("单独调节应答层。调到 0% 可只听各类音符音效。")
+                .help("调节应答拍手和开头预备拍。调到 0% 可只听各类音符音效。")
+            countInControls
+            if let info=m.info,m.countIn != "off",info.clock_count>0,info.mix != "track",
+               m.hitVolume>0,m.answerVolume>0,info.samples["answer_clock"]==nil,info.samples["clock"]==nil {
+                Text("预备拍缺少 answer_clock.wav").font(.caption).foregroundColor(quiet)
+            }
             Divider()
     }
 
@@ -969,7 +1348,7 @@ struct Studio: View {
             HStack {
                 label("流速")
                 Spacer()
-                Button("恢复 7.00"){m.resetSpeed();m.analyze()}
+                Button("恢复默认"){m.resetSpeed();m.analyze()}
                     .font(.system(size:11)).buttonStyle(.plain).foregroundColor(accent)
             }
             FlowControl(title:"拍击流速",override:$m.tapSpeed,current:m.info?.tap_speed ?? 7,
@@ -978,6 +1357,10 @@ struct Studio: View {
             FlowControl(title:"触摸流速",override:$m.touchSpeed,current:m.info?.touch_speed ?? 7,
                         range:1...10,step:0.25,format:"%.2f",changed:m.requestFrame)
                 .help("独立调整 TOUCH 和 TOUCH HOLD 的出现时间")
+            FlowControl(title:"星星流速",override:$m.slideDelay,current:m.info?.slide_delay ?? 0,
+                        range:-1...1,step:0.1,format:"%+.1f",zeroLabel:"+0",changed:m.refreshMotion)
+                .disabled(m.externalPreview)
+                .help(m.externalPreview ? "外部视频里的星星无法调整" : "负数提前亮轨，正数推迟亮轨。起滑和收尾时间不变。")
             FlowControl(title:"底栏滚速",override:$m.laneSpeed,current:m.info?.lane_speed ?? 1,
                         range:0.50...2,step:0.05,format:"%.2f×",changed:m.requestFrame)
                 .help("只影响横向节奏条。1.00× 在 1080p 下为每秒 960 像素")
@@ -990,7 +1373,8 @@ struct Studio: View {
             AssetSelector(symbol:"pencil.line",label:"手工标注",extensions:["json"],selection:$m.marks,changed:m.analyze)
             FlowControl(title:"滑条偏移",override:$m.slideOffset,current:m.info?.slide_offset ?? 0,
                         range:-0.5...0.5,step:0.025,format:"%+.3f s",changed:m.requestFrame)
-                .help("仅调整滑条轨迹何时亮起，正值推迟，滑动开始和结束时间保持不变")
+                .disabled(m.externalPreview)
+                .help("在星星流速的基础上按秒微调亮轨时机，正数推迟")
             HStack{
                 VStack(alignment:.leading,spacing:6){
                     label("谱面偏移 (秒)")
@@ -1100,11 +1484,10 @@ struct Studio: View {
     private var rangeControl:some View {
         VStack(spacing:8) {
             HStack(spacing:10) {
-                Picker("导出范围",selection:$m.isExcerpt) {
+                Picker("导出范围",selection:Binding(get:{m.isExcerpt},set:m.setExcerpt)) {
                     Text("整曲").tag(false)
                     Text("片段").tag(true)
                 }.labelsHidden().pickerStyle(.segmented).frame(width:116)
-                    .onChange(of:m.isExcerpt){on in if on && m.rangeEnd.isEmpty {m.resetRange()} }
                 if m.isExcerpt {
                     TextField("00:00.000",text:$m.rangeStart).frame(width:90)
                         .monospacedDigit().accessibilityLabel("片段起点")
@@ -1117,7 +1500,14 @@ struct Studio: View {
                         .help("将进度条当前位置作为片段的终点")
                     Button("重置"){m.resetRange()}.buttonStyle(.plain).foregroundColor(accent)
                 } else {
-                    Text("保留原曲前奏和尾音").font(.caption).foregroundColor(quiet)
+                    if m.practice.hasPoint {
+                        LoopReadout(loop:m.practice)
+                        if m.practice.range != nil {
+                            Button("用作导出片段",action:m.copyLoopToExcerpt).buttonStyle(.plain).foregroundColor(accent)
+                        }
+                    } else {
+                        Text("保留原曲前奏和尾音").font(.caption).foregroundColor(quiet)
+                    }
                 }
                 Spacer(minLength:0)
             }
@@ -1276,7 +1666,7 @@ struct Studio: View {
                 } else if m.source == nil {
                     emptyProject
                 } else if m.hasFrame,!m.problem {
-                    PreviewPanel(surface:m.surface) { direction,repeating in
+                    PreviewPanel(surface:m.surface,onPracticeKey:{ !audition && m.practiceKey($0) }) { direction,repeating in
                         !audition && m.stepPreview(direction,repeating:repeating)
                     }
                     .help("← 回退 1 秒，→ 快进 1 秒，空格播放或暂停")
@@ -1298,43 +1688,10 @@ struct Studio: View {
             if let info=m.info,m.player==nil,!info.needsSkin,info.needsSounds {
                 missingSounds
             } else if m.source != nil && m.player==nil {
-                HStack(spacing:11){
-                    Button(action:m.restartLive){
-                        Image(systemName:"backward.end.fill").frame(width:16)
-                    }.buttonStyle(.plain).disabled(!m.canPlay)
-                        .accessibilityLabel("回到起点").help("回到当前片段或整曲的起点")
-                    Button(action:m.togglePlay) {
-                        Label(m.playing ? "暂停" : "播放",systemImage:m.playing ? "pause.fill":"play.fill")
-                            .frame(minWidth:56)
-                    }.buttonStyle(.borderedProminent).controlSize(.regular).keyboardShortcut(.space,modifiers:[])
-                        .disabled(!m.canPlay && !m.playing).help("空格键播放或暂停，无需导出")
-                    Text(displayTime(m.time)).monospacedDigit().foregroundColor(accent)
-                    Slider(value:Binding(get:{m.time},set:m.seekChanged),in:0...max(1,m.info?.progress_seconds ?? 170),onEditingChanged:m.scrub)
-                        .accessibilityLabel("谱面进度").disabled(m.busy || m.info?.ready != true)
-                        .help("← 回退 1 秒，→ 快进 1 秒")
-                    Text(displayTime(m.info?.progress_seconds ?? 0)).monospacedDigit().foregroundColor(quiet)
-                    Button {m.repeatPlayback.toggle()} label: {
-                        Image(systemName:"repeat").foregroundColor(m.repeatPlayback ? accent : quiet).frame(width:21)
-                    }.buttonStyle(.plain).accessibilityLabel(m.repeatPlayback ? "关闭循环" : "开启循环")
-                        .help(m.repeatPlayback ? "关闭循环" : "循环播放当前片段或整曲")
-                    Button {m.muted.toggle()} label:{
-                        Image(systemName:m.muted ? "speaker.slash.fill":"speaker.wave.2.fill")
-                            .foregroundColor(m.muted ? accent : quiet).frame(width:21)
-                    }.buttonStyle(.plain).accessibilityLabel(m.muted ? "取消预览静音" : "预览静音")
-                        .help("仅影响实时播放，导出和系统音量不变")
-                }.font(.system(size:12,design:.monospaced))
+                PreviewTransport(m:m)
             }
             if let info=m.info,m.player==nil {
-                HStack {
-                    ForEach([("分段",info.segments),("TAP",info.counts.tap),("HOLD",info.counts.hold),
-                             ("SLIDE",info.counts.slide),("TOUCH",info.counts.touch),("BREAK",info.counts.brk),
-                             ("总计",info.counts.total)],id:\.0) { title,n in
-                        VStack(alignment:.leading,spacing:5){
-                            label(title)
-                            Text(String(n)).font(.system(size:18,weight:.medium,design:.monospaced))
-                        }.frame(maxWidth:.infinity,alignment:.leading)
-                    }
-                }.padding(14).background(surface).cornerRadius(9)
+                ChartStatistics(m:m,info:info)
             }
             Spacer(minLength:0)
             if m.encoding { ProgressView(value:m.progress).progressViewStyle(.linear) }
@@ -1358,6 +1715,11 @@ struct Studio: View {
                     if let file=m.lastFile { Button("在 Finder 中查看"){ NSWorkspace.shared.activateFileViewerSelecting([file]) } }
                     Button("返回谱面预览"){ m.closeMovie(); m.status="就绪" }
                 } else if m.source != nil {
+                    Toggle("保持谱面流速",isOn:Binding(get:{m.keepNoteSpeed && !m.externalPreview},
+                                                     set:{m.keepNoteSpeed=$0}))
+                        .toggleStyle(.switch).controlSize(.small).fixedSize()
+                        .disabled(m.busy || m.externalPreview)
+                        .help(m.externalPreview ? "外部视频只能跟随倍速" : "开启后，变速练习时拍击和触摸保持设定流速。关闭后，音符跟着歌曲一起变速。预览和导出都生效。")
                     exportSpeedControl
                     Button(m.isExcerpt ? "试听片段" : "试听 8 秒"){m.export(test:true)}
                         .help("按导出倍速试听，片段模式从所选起点开始，最多 8 秒")
@@ -1369,21 +1731,30 @@ struct Studio: View {
         }.padding(24)
     }
     var body:some View {
-        HStack(spacing:0){ settings;preview }.background(deepest).foregroundColor(.white)
+        Group {
+            if m.fullScreenPreview {
+                FullScreenPreview(m:m)
+            } else {
+                HStack(spacing:0){ settings;preview }
+            }
+        }.background(deepest).foregroundColor(.white)
+            .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){note in
+                if let window=note.object as? NSWindow {m.windowLeftFullScreen(window)}
+            }
             .preferredColorScheme(.dark).tint(accent)
             .frame(minWidth:1040,idealWidth:1140,minHeight:738,idealHeight:782)
             .onChange(of:m.exportSpeedText){_ in m.rateChanged()}
-            .onChange(of:m.isExcerpt){_ in m.pauseLive()}
             .onChange(of:m.rangeStart){_ in m.pauseLive()}
             .onChange(of:m.rangeEnd){_ in m.pauseLive()}
             .onAppear{
                 NSApplication.shared.activate(ignoringOtherApps:true)
                 if !m.started {
                     m.started=true
+                    m.restoreSession()
                     m.refreshLibrary()
                 }
             }.onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)){_ in
                 if m.started {m.refreshLibrary()}
-            }.onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in m.clean()}
+            }
     }
 }

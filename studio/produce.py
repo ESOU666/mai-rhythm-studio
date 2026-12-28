@@ -18,9 +18,10 @@ from .video import DISC_ZOOM, Film, inset_bounds
 from .focus import FocusFilm
 from .audio import write_audio
 from .tempo import validate_speed, music_file
-from .effects import library, schedule, GAINS, SR, bundled
+from .effects import CLOCK_KEYS, library, schedule, GAINS, SR, bundled
 from .majdata import ENGINE, REVISION
 from .wardrobe import discover_skin, missing
+from .notes import category, hidden_mask, score_details
 from collections import Counter
 
 
@@ -53,6 +54,19 @@ class Project:
     hit_volume: float = 1.
     layout: str = "rhythm"
     export_speed: float = 1.
+    keep_note_speed: bool = False
+    hidden: int = 0
+
+    @property
+    def note_rate(self):
+        return self.export_speed if self.keep_note_speed else 1.
+
+    def film(self,height,*,note_rate=None,factory=None):
+        factory=factory or (FocusFilm if self.layout=="focus" else Film)
+        rate=self.note_rate if note_rate is None else note_rate
+        film=factory(self.tl,height,self.artwork,self.preview is not None,note_rate=rate)
+        if self.hidden:film.stage.hidden=self.hidden
+        return film
 
     def voice(self):
         if self.mode=="auto":
@@ -64,8 +78,11 @@ class Project:
 
 def resolve(source,difficulty=5,settings=None,shift=0.,strict=True,discover=True,
             audio=None,artwork=None,preview=None,skip=0.,mode="auto",scales=None,sounds=None,hit_volume=1.,skin=None,
-            layout="rhythm",export_speed=1.):
+            layout="rhythm",export_speed=1.,keep_note_speed=False,preview_track_seconds=None,hide=(),
+            count_in="auto",clock_count=None):
     export_speed=validate_speed(export_speed)
+    if count_in not in ("auto","before","off"):
+        raise ValueError("预备拍可选 auto、before 或 off")
     target=Path(source).expanduser().resolve()
     if target.is_dir():
         target=target/"maidata.txt"
@@ -92,6 +109,8 @@ def resolve(source,difficulty=5,settings=None,shift=0.,strict=True,discover=True
     if not isinstance(settings,(dict,type(None))):
         raise ValueError("标注必须是一个 JSON 对象")
     settings={**(settings or {}),**{k:v for k,v in (scales or {}).items() if v is not None}}
+    if clock_count is not None:
+        settings["clock_count"]=clock_count
     chart=parse(read_text(target),difficulty,shift,strict)
     tl=Timeline(chart,settings)
     tl.skin=discover_skin(target,skin,discover)
@@ -103,11 +122,26 @@ def resolve(source,difficulty=5,settings=None,shift=0.,strict=True,discover=True
         raise ValueError("画面可选 rhythm 或 focus")
     project.layout=layout
     project.export_speed=export_speed
+    project.keep_note_speed=keep_note_speed
+    project.hidden=hidden_mask(hide)
+    if project.preview and project.hidden:
+        raise ValueError("外部确认视频无法过滤谱面元素，请使用内置谱面预览。")
     if project.preview and layout=="focus":
         raise ValueError("「谱面近景」不支持外部谱面确认视频，请切换到「节奏解析」。")
+    if project.preview and (keep_note_speed or tl.slide_delay):
+        raise ValueError("外部视频中的谱面流速和星星流速无法调整，请使用内置谱面预览。")
     if not 0<=project.hit_volume<=2:
         raise ValueError("击打音量范围 0 至 2")
     project.samples={}
+    # Only the audio owner opens the sample bank and measures the music.
+    # A sibling drawing frames must use exactly the same decoded end time.
+    if preview_track_seconds is not None:
+        if not math.isfinite(preview_track_seconds) or preview_track_seconds<0:
+            raise ValueError("预览音轨长度无效")
+        project.track_seconds=preview_track_seconds
+        if project.track_seconds:
+            tl.include_track(project.track_seconds)
+        return project
     if sounds:
         project.samples=library(Path(sounds).expanduser())
         if not project.samples:
@@ -123,18 +157,54 @@ def resolve(source,difficulty=5,settings=None,shift=0.,strict=True,discover=True
         stat=project.audio.stat()
         project.track_seconds=track_length(project.audio,stat.st_mtime_ns,stat.st_size)
         tl.include_track(project.track_seconds)
+    # A missing optional sample or muted answer layer must not insert silence.
+    if (project.voice()!="track" and project.hit_volume and tl.answer_volume
+            and any(key in project.samples for key in CLOCK_KEYS)):
+        tl.enable_clock(count_in)
     return project
 
 
-def report(project):
+def report(project,*,preview=False,cues=None):
     tl=project.tl
     c=tl.chart
     # Reporting the cue schedule must work before any media is installed.
     # Keep aliases resolved by schedule() and inspect only the bank in use.
-    cues=schedule(tl,project.samples) if project.voice()!="track" else []
+    if cues is None:
+        cues=schedule(tl,project.samples) if project.voice()!="track" else []
     fallback=bundled() if any(not cue.local for cue in cues) else {}
     samples={**fallback,**(project.samples or {})}
     absent={cue.key for cue in cues if cue.gain and project.hit_volume and cue.key not in samples}
+    summary={
+        "title":tl.info["title"],"slot":c.difficulty,"chart_sha256":tl.digest,
+        "metadata":tl.info,"counts":c.count(),"segments":tl.total,
+        "renderer":"external" if project.preview else ENGINE,
+        "skin":tl.skin.name if tl.skin else "",
+        "missing_skin_slots":[] if project.preview else missing(tl),
+        "skin_overrides":tl.skin.hashes if tl.skin else {},
+        "tap_speed":tl.tap_speed,"touch_speed":tl.touch_speed,"lane_speed":tl.speed/960,
+        "slide_offset":tl.slide_offset,"slide_delay":tl.slide_delay,
+        "progress_seconds":tl.end-tl.origin,
+        "clock_count":tl.clock_count,"clock_source":tl.clock_source,"clock_bpm":tl.clock_bpm,
+        "clock_times":list(tl.clock_times),"pre_roll_seconds":tl.pre_roll,
+        "film_seconds":(tl.film_end-tl.film_start)/project.export_speed,
+        "warnings":c.warnings,"mix":project.voice(),"track_seconds":project.track_seconds,
+        "samples":{name:path.name for name,path in (project.samples or {}).items()},
+        "missing_sound_slots":sorted(absent),
+    }
+    summary["score_details"]=score_details(summary["counts"])
+    if preview:
+        # Private IPC only. Never save an unpacked path in exported metadata.
+        # Integer milliseconds are sufficient for predicting drawing load.
+        # The renderer and audio clock still use the original chart times.
+        heads=[]
+        kinds=[]
+        for event in c.events:
+            for hit in event.hits:
+                if not hit.touch:
+                    heads.append(round((event.time-tl.origin)*1000))
+                    kinds.append(category(hit))
+        return {**summary,"preview_source":str(project.path),"preview_heads":heads,"preview_kinds":kinds,
+                "approach_seconds":tl.approach}
     groups=[]
     for i,p in enumerate(tl.points):
         if p.small:
@@ -143,37 +213,31 @@ def report(project):
             else:
                 groups[-1][-1]=p.ids[-1]
     return {
-        "title":tl.info["title"],"slot":c.difficulty,"chart_sha256":tl.digest,
-        "metadata":tl.info,"counts":c.count(),"raw_onsets":len(c.events),"rhythm_points":len(tl.points),
+        **summary,"raw_onsets":len(c.events),"rhythm_points":len(tl.points),
         "merges":[p.ids for p in tl.points if len(p.ids)>1],"sweeps":groups,
-        "segments":tl.total,"segment_grids":tl.grid,"origin_in_track":tl.origin,
+        "segment_grids":tl.grid,"origin_in_track":tl.origin,
         "segment_origin_in_track":tl.segment_origin,
-        "renderer":"external" if project.preview else ENGINE,
         "renderer_revision":None if project.preview else REVISION,"motion":tl.motion,
         "layout":project.layout,
-        "skin":tl.skin.name if tl.skin else "",
-        "missing_skin_slots":[] if project.preview else missing(tl),
-        "skin_overrides":tl.skin.hashes if tl.skin else {},
         "note_scale":tl.note_scale,"lane_scale":tl.lane_scale,
-        "tap_speed":tl.tap_speed,"touch_speed":tl.touch_speed,"lane_speed":tl.speed/960,
         "flight_seconds":tl.flight,"approach_seconds":tl.approach,"touch_seconds":tl.touch_time,
-        "slide_lead_seconds":tl.slide_lead,"slide_offset":tl.slide_offset,
+        "slide_lead_seconds":tl.slide_lead,
+        "keep_note_speed":project.keep_note_speed,
+        "playback_approach_seconds":tl.approach*project.note_rate/project.export_speed,
+        "playback_touch_seconds":tl.touch_time*project.note_rate/project.export_speed,
         "guide_times":tl.guides,"hidden_rhythm_points":[p.ids for p in tl.points if p.hidden],
-        "progress_seconds":tl.end-tl.origin,"intro_seconds":tl.intro/project.export_speed,
+        "intro_seconds":tl.intro/project.export_speed,
         "export_speed":project.export_speed,
-        "film_seconds":(tl.film_end-tl.film_start)/project.export_speed,"last_sound":c.last_sound,
+        "last_sound":c.last_sound,
         "tempos":[dict(seconds=round(t-tl.origin,8),beat=round(b,8),bpm=bpm) for t,b,bpm in c.tempos],
         "source_tempos":[dict(seconds=round(t-tl.origin,8),beat=round(b,8),bpm=bpm)
                          for t,b,bpm in tl.source_chart.tempos],
-        "warnings":c.warnings,"mix":project.voice(),
-        "track_seconds":project.track_seconds,
         "hit_volume":project.hit_volume,"mix_gain":MIX_GAIN if project.voice()=="mix" else 1.,
-        "samples":{name:path.name for name,path in (project.samples or {}).items()},
         "hit_model":("local + MajdataPlay SFX" if project.samples and fallback else
                      "local" if project.samples else "MajdataPlay SFX" if fallback else ""),
-        "sound_sha256":{k:hashlib.sha256(v.read_bytes()).hexdigest() for k,v in samples.items() if k in GAINS},
+        "sound_sha256":{k:hashlib.sha256(v.read_bytes()).hexdigest() for k,v in samples.items()
+                        if k in GAINS or (tl.clock_times and k in CLOCK_KEYS)},
         "answer_volume":tl.answer_volume,"bundled_slots":sorted(set(GAINS).intersection(fallback)),
-        "missing_sound_slots":sorted(absent),
         "cue_counts":dict(Counter(c.key for c in cues)),
         "audio_tracks":["mix","track"] if project.voice()=="mix" else [project.voice()],
         "inputs":{key:{"name":src.name,"sha256":hashlib.sha256(src.read_bytes()).hexdigest()}
@@ -231,11 +295,15 @@ MIX_GAIN=.78
 MIX_LIMIT="alimiter=limit=0.685:attack=3:release=24:level=false:latency=true"
 
 
-def command(project,work,frame_size,start,seconds,fps,crf,output,active_seconds=None):
+def command(project,work,frame_size,start,seconds,fps,crf,output,active_seconds=None,*,include_clock=True):
     tl=project.tl
     ff=[imageio_ffmpeg.get_ffmpeg_exe(),"-v","error","-nostdin"]
     if frame_size:
         w,h=frame_size
+        if not project.preview:
+            # The main film only needs RGBA -> YUV conversion. Limit filter
+            # scheduling overhead independently of x264's encoding threads.
+            ff.extend(["-filter_complex_threads","2"])
         ff.extend(["-f","rawvideo","-pix_fmt","rgba","-s",f"{w}x{h}","-r",str(fps),"-i","pipe:0"])
     filters=[]
     index=int(bool(frame_size))
@@ -268,7 +336,9 @@ def command(project,work,frame_size,start,seconds,fps,crf,output,active_seconds=
         filters.append(f"[{track}:a:0]aresample=48000,asetpts=PTS-STARTPTS,adelay={delay}S:all=1,volume={.71*MIX_GAIN}{guard}{trim},apad"+split)
     if mode!="track":
         voice=work/"sound.wav"
-        write_audio(voice,tl,start,seconds,mode,project.samples,project.hit_volume*(MIX_GAIN if mode=="mix" else 1),rate)
+        cues=schedule(tl,project.samples,include_clock=False) if tl.clock_times and not include_clock else None
+        write_audio(voice,tl,start,seconds,mode,project.samples,
+                    project.hit_volume*(MIX_GAIN if mode=="mix" else 1),rate,hit_cues=cues)
         answer=input_file(voice,0.)
         filters.append(f"[{answer}:a]anull{trim},apad[answer]")
     if mode=="mix":
@@ -332,12 +402,14 @@ def encode(project,output,fps=120,height=1080,start=None,duration=None,crf=16,pr
     seconds=frames/fps
     if progress:
         progress(0,frames)
-    factory=film_factory or (FocusFilm if project.layout=="focus" else Film)
-    film=factory(tl,height,project.artwork,project.preview is not None)
+    film=project.film(height,factory=film_factory)
+    if start is not None and hasattr(film,"opening"):
+        film.opening.enabled=False
     with TemporaryDirectory(dir=dest.parent,prefix=".render-") as tmp:
         work=Path(tmp)
         movie=work/"movie.mp4"
-        args=command(project,work,(film.g.width,film.g.height),begin,seconds,fps,crf,movie,active_seconds)
+        args=command(project,work,(film.g.width,film.g.height),begin,seconds,fps,crf,movie,active_seconds,
+                     include_clock=start is None)
         with (work/"encoder.log").open("wb") as log:
             with subprocess.Popen(args,stdin=subprocess.PIPE,stderr=log) as p:
                 try:
@@ -364,8 +436,9 @@ def encode(project,output,fps=120,height=1080,start=None,duration=None,crf=16,pr
     if progress:
         progress(frames,frames)
     return {"file":dest.name,"frames":frames,"fps":fps,"seconds":seconds,"start":begin-tl.origin,"layout":project.layout,
-            **({"disc_zoom":DISC_ZOOM} if factory is Film else {}),
+            **({"disc_zoom":DISC_ZOOM} if isinstance(film,Film) else {}),
             "renderer":"external" if project.preview else ENGINE,"motion":tl.motion,
+            "keep_note_speed":project.keep_note_speed,"slide_delay":tl.slide_delay,
             "tap_speed":tl.tap_speed,"touch_speed":tl.touch_speed,"skin":tl.skin.name if tl.skin else "",
             "height":height,"width":height*16//9,"mode":project.voice(),"export_speed":rate}
 
@@ -374,8 +447,7 @@ def still(project,when,output,height=1080):
     path=new_path(output)
     if path.suffix.lower() not in (".png",".jpg",".jpeg"):
         raise ValueError("输出应为 PNG 或 JPEG")
-    factory=FocusFilm if project.layout=="focus" else Film
-    film=factory(project.tl,height,project.artwork,project.preview is not None)
+    film=project.film(height)
     image=Image.fromarray(film.frame(project.tl.origin+float(when))).convert("RGB")
     if project.preview:
         offset=project.tl.origin+float(when)+project.skip

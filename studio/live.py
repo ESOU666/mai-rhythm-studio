@@ -6,6 +6,7 @@ The editor owns the audio clock, pausing, buffering and dropping late video fram
 """
 import ctypes as ct
 from functools import lru_cache
+import json
 import math
 import mmap
 import os
@@ -16,14 +17,18 @@ import imageio_ffmpeg
 import numpy as np
 
 from .audio import study_blocks
-from .effects import audio_blocks, SR
-from .focus import FocusFilm
+from .draw import Drawing
+from .effects import CLOCK_KEYS, audio_blocks, schedule, SR
 from .majdata import binary
-from .produce import MIX_GAIN
+from .produce import MIX_GAIN, report
+from .speed import slide_level
 from .tempo import validate_speed
-from .video import Film, inset_bounds
+from .video import inset_bounds
+from .notes import ALL
 
 PACKET=16384
+# At most six MiB of stereo PCM, independent of chart duration and speed.
+LOOP_CACHE_SAMPLES=16*SR
 
 
 @lru_cache(maxsize=1)
@@ -98,10 +103,10 @@ def music_blocks(path,start,count,rate):
         close_decoder(dec)
 
 
-def pcm(project,lo,hi,rate):
+def pcm(project,lo,hi,rate,*,cues=None):
     rate=validate_speed(rate)
     tl=project.tl
-    if not 0<=lo<hi<=tl.end-tl.origin+.000501:
+    if not -tl.pre_roll<=lo<hi<=tl.end-tl.origin+.000501:
         raise ValueError("预览时间范围无效")
     start=tl.origin+lo
     count=max(1,round((hi-lo)*SR/rate))
@@ -113,9 +118,9 @@ def pcm(project,lo,hi,rate):
         music=music_blocks(project.audio,start,count,rate)
     gain=project.hit_volume*(MIX_GAIN if mode=="mix" else 1.)
     if mode=="study":
-        hits=study_blocks(tl,start,seconds,mode,project.samples,gain,rate,PACKET)
-    elif mode!="track":
-        hits=audio_blocks(tl,start,seconds,project.samples,gain,rate,PACKET)
+        hits=study_blocks(tl,start,seconds,mode,project.samples,gain,rate,PACKET,hit_cues=cues)
+    elif mode!="track" and gain:
+        hits=audio_blocks(tl,start,seconds,project.samples,gain,rate,PACKET,cues=cues)
     try:
         for index in range(0,count,PACKET):
             n=min(PACKET,count-index)
@@ -131,6 +136,42 @@ def pcm(project,lo,hi,rate):
         if hits:hits.close()
 
 
+def loop_pcm(project,start,hi,rate,lo,*,cues=None):
+    """Feed an uninterrupted sample clock across half-open [A,B) passes."""
+    rate=validate_speed(rate)
+    if not 0<=lo<=start<hi<=project.tl.end-project.tl.origin+.000501 or hi-lo<.01-1e-9:
+        raise ValueError("循环起止时间无效")
+    if cues is None and project.voice()!="track":
+        cues=schedule(project.tl,project.samples,include_clock=False)
+    period=round((hi-lo)*SR/rate)
+    first=max(1,round((hi-start)*SR/rate))
+    if period<PACKET:
+        # Schedule full packets even for very short drills. The wrapped copy
+        # covers a packet starting at any phase, without reopening FFmpeg.
+        source=pcm(project,lo,hi,rate,cues=cues)
+        try:
+            one=next(source)
+        finally:
+            source.close()
+        repeated=np.tile(one,(1,2+PACKET//period))
+        pos=period-first
+        while True:
+            yield np.ascontiguousarray(repeated[:,pos:pos+PACKET])
+            pos=(pos+PACKET)%period
+    if start>lo:
+        yield from pcm(project,start,hi,rate,cues=cues)
+    if period<=LOOP_CACHE_SAMPLES:
+        # Fill lazily so the first frame never waits for a whole music pass.
+        packets=[]
+        for block in pcm(project,lo,hi,rate,cues=cues):
+            packets.append(block)
+            yield block
+        while True:
+            yield from packets
+    while True:
+        yield from pcm(project,lo,hi,rate,cues=cues)
+
+
 class Inset:
     def __init__(self,source):
         self.source=source
@@ -141,6 +182,7 @@ class Inset:
     def close(self):
         close_decoder(self.dec)
         self.dec=None
+        self.last=None
 
     def composite(self,frame,t,height):
         if t<0:return
@@ -168,7 +210,11 @@ class Monitor:
     def __init__(self,p):
         self.project=p
         self.scenes={}
+        self.targets={}
+        self.note_rate=p.note_rate
         self.audio=None
+        self.cues=None
+        self.practice_cues=None
         self.inset=Inset(p.preview) if p.preview else None
 
     def stop(self):
@@ -179,42 +225,92 @@ class Monitor:
     def close(self):
         self.stop()
         if self.inset:self.inset.close()
+        self.scenes.clear()
+        self.targets.clear()
 
-    def request(self,line):
+    def request(self,line,*,region=None,slot=None):
         op,*args=line.split()
-        if op=="frame":
+        if op in ("info","play","loop","excerpt") and self.cues is None:
+            p=self.project
+            self.cues=schedule(p.tl,p.samples) if p.voice()!="track" else ()
+            self.practice_cues=([c for c in self.cues if c.key not in CLOCK_KEYS]
+                                if p.tl.clock_times else self.cues)
+        if op=="info":
+            info=report(self.project,preview=True,cues=self.cues)
+            return json.dumps(info,ensure_ascii=False).encode("utf-8")
+        if op in ("frame","cutframe"):
             seconds,height=float(args[0]),int(args[1])
             if height not in (540,720,1080) or not math.isfinite(seconds):
                 raise ValueError("预览帧参数无效")
             p=self.project
+            hidden=p.hidden
+            if len(args)>=5 and args[4].startswith("v="):
+                hidden=int(args.pop(4)[2:])
+                if hidden<0 or hidden & ~ALL or (self.inset and hidden):
+                    raise ValueError("无效的谱面过滤设置")
+            # The audio clock and the video workers run independently.
+            # Carry both motion settings on every frame, including paused seeks.
+            if len(args) in (4,5):
+                rate,delay=validate_speed(float(args[2])),slide_level(args[3])
+            elif len(args) in (2,3):
+                rate,delay=self.note_rate,p.tl.slide_delay
+            else:
+                raise ValueError("预览帧参数无效")
+            if self.inset and (rate!=1 or delay):
+                raise ValueError("外部视频中的谱面流速和星星流速无法调整")
             if height not in self.scenes:
-                cls=Film if p.layout=="rhythm" else FocusFilm
-                self.scenes[height]=cls(p.tl,height,p.artwork,bool(self.inset))
+                self.scenes[height]=p.film(height,note_rate=rate)
+            scene=self.scenes[height]
+            scene.opening.enabled=op=="frame" and bool(p.tl.clock_times)
+            # Only render into a slot explicitly leased by the editor. A raw
+            # request (including ring exhaustion) must not touch a GPU lease.
+            if region is not None:
+                if slot not in self.targets:
+                    stride=height*(height*16//9)*4
+                    self.targets[slot]=Drawing(height,region,slot*stride)
+                scene.g=self.targets[slot]
+            elif scene.g.shared:
+                scene.g=Drawing(height)
+            if scene.stage:
+                scene.stage.hidden=hidden
+                scene.stage.set_note_rate(rate)
+                if scene.stage.slide_delay!=delay:
+                    scene.stage.set_slide_delay(delay)
             t=p.tl.origin+seconds
-            frame=self.scenes[height].frame(t)
+            frame=scene.frame(t)
             if self.inset:self.inset.composite(frame,t+p.skip,height)
             return memoryview(frame).cast("B")
         if op=="stop":
             self.stop()
+            if self.inset:self.inset.close()
+            for scene in self.scenes.values():
+                if scene.stage:scene.stage.discard_rasters()
             return b""
-        if op=="play":
+        if op in ("play","loop","excerpt"):
             self.stop()
-            self.audio=pcm(self.project,*map(float,args))
-        if op in ("play","next"):
+            if self.project.keep_note_speed:
+                self.note_rate=validate_speed(float(args[2]))
+            render=loop_pcm if op=="loop" else pcm
+            cues=self.cues if op=="play" else self.practice_cues
+            self.audio=render(self.project,*map(float,args),cues=cues)
+        if op in ("play","loop","excerpt","next"):
             data=next(self.audio,None) if self.audio is not None else None
             return b"" if data is None else memoryview(data).cast("B")
         raise ValueError("未知的预览指令")
 
 
 def _frame_memory():
-    """Map the editor's private, single-frame transport. CLI streams stay raw."""
+    """Map the editor's private six-frame ring. CLI streams stay raw."""
     name=os.environ.pop("MAI_PREVIEW_SHM","")
     if not name.startswith("/mrs_"):
         return None
     import _posixshmem
     fd=_posixshmem.shm_open(name,os.O_RDWR)
     try:
-        region=mmap.mmap(fd,1920*1080*4*6,access=mmap.ACCESS_WRITE)
+        height=int(os.environ.get("MAI_PREVIEW_HEIGHT","1080"))
+        if height not in (540,720,1080):
+            raise ValueError("预览缓冲区高度无效")
+        region=mmap.mmap(fd,height*(height*16//9)*4*6,access=mmap.ACCESS_WRITE)
         _posixshmem.shm_unlink(name)
         return region
     finally:
@@ -225,18 +321,27 @@ def serve(project,requests,pipe):
     monitor=Monitor(project)
     shared=_frame_memory()
     try:
+        height=int(os.environ.get("MAI_PREVIEW_HEIGHT","0")) if shared is not None else 0
         for line in requests:
             if line.strip()=="quit":break
             try:
-                data=monitor.request(line)
-                size=len(data)
-                if shared is not None and line.startswith("frame ") and len(line.split())==4:
-                    slot=int(line.split()[-1])
+                args=line.split() if shared is not None and line.startswith(("frame ","cutframe ")) else ()
+                if len(args)==4 or (len(args) in (6,7) and not args[-1].startswith("v=")):
+                    slot=int(args[-1])
                     if not 0<=slot<6:raise ValueError("预览缓冲区无效")
-                    offset=1920*1080*4*slot
-                    shared[offset:offset+size]=data
+                    if height:
+                        if int(args[2])!=height:
+                            raise ValueError("预览帧与缓冲区分辨率不符")
+                        monitor.request(line,region=shared,slot=slot)
+                    else:
+                        # Older editors used a fixed 1080p stride even at 720p.
+                        raw=monitor.request(line)
+                        offset=1920*1080*4*slot
+                        shared[offset:offset+len(raw)]=raw
                     data=b""
-                    size=0
+                else:
+                    data=monitor.request(line)
+                size=len(data)
             except Exception as exc:
                 monitor.stop()
                 data=(str(exc) or type(exc).__name__).encode("utf-8")
@@ -247,5 +352,5 @@ def serve(project,requests,pipe):
     except BrokenPipeError:
         pass
     finally:
-        if shared is not None:shared.close()
         monitor.close()
+        if shared is not None:shared.close()

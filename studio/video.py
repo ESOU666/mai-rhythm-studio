@@ -1,11 +1,14 @@
 """Rhythm analysis layout, with live chart geometry."""
 import math
+from dataclasses import replace
 from bisect import bisect_left, bisect_right
 
 
 from .draw import Drawing, BLACK, WHITE, LIGHT, PANEL, rect, clamp, cover_image
 from .stage import CX, CY, Stage
 from .timing import clock, num, note_value
+from .notes import HEADS, category
+from .summary import EndCard, OpeningCard
 
 HUES = {.5:0x132754, 1:0x132754, 2:0x132754, 3:0x165934, 4:0x1742b4, 5:0x9161cd, 6:0x147340,
         7:0xda618d, 8:0xeb3722, 10:0x9854dc, 12:0xff7c1a, 14:0xf17191, 16:0x3183fb,
@@ -99,13 +102,15 @@ def rhythm_note(g,p,x,y,display_label=True,scale=1.):
 
 
 class Film:
-    def __init__(self, timeline, height=1080, artwork=None, external=False):
+    def __init__(self, timeline, height=1080, artwork=None, external=False, note_rate=1.):
         self.tl = tl = timeline
         self.g = g = Drawing(height)
-        self.stage = None if external else Stage(tl)
+        self.stage = None if external else Stage(tl,note_rate)
         self.n = tl.chart.difficulty
         self.counts = tl.chart.count()
+        self.card=EndCard(tl,self.counts)
         art = cover_image(artwork)
+        self.opening=OpeningCard(tl,art if self.stage else None)
         if self.stage:
             self.place_stage()
             self.stage.base(g,art)
@@ -119,20 +124,6 @@ class Film:
         c.translate(DISC_X, DISC_Y)
         c.scale(DISC_ZOOM, DISC_ZOOM)
         c.translate(-CX, -CY)
-
-    def summary(self,t):
-        time = t-self.tl.chart.last_sound
-        if time<=.42:
-            return
-        a=clamp((time-.42)/.34)
-        g=self.g
-        g.circle(340,438,203,BLACK,0,a*.75)
-        g.text(340,339,"TOTAL NOTES",20,LIGHT,"center",200,a)
-        g.text(340,392,self.counts["total"],52,WHITE,"center",240,a)
-        for j,(key,title) in enumerate(zip(("tap","hold","slide","touch","brk"),("TAP","HOLD","SLIDE","TOUCH","BREAK"))):
-            fade=clamp((time-.6-j*.085)/.25)
-            g.text(246,435+31*j,title,21,LIGHT,"left",120,fade)
-            g.text(434,435+31*j,self.counts[key],22,WHITE,"right",90,fade)
 
     def fixed_panel(self,art):
         g, tl = self.g,self.tl
@@ -252,9 +243,14 @@ class Film:
                 g.circle(x+15.5*tl.lane_scale*math.cos(theta),960+15.5*tl.lane_scale*math.sin(theta),
                          1.6*tl.lane_scale,WHITE,0,clamp((x-225)/64))
         a,b=bisect_left(tl.times,lo),bisect_right(tl.times,hi)
+        hidden=self.stage.hidden & HEADS if self.stage else 0
         # The note centers stay on the exact clock, including overlapping 24ths.
         for k in range(a,b):
             p=tl.points[k]
+            if hidden:
+                hits=tuple(h for h in p.hits if not hidden & category(h))
+                if not hits:continue
+                if len(hits)!=len(p.hits):p=replace(p,hits=hits)
             x=tl.lane_x(p.time,t)
             alpha=clamp((x-225)/64)
             if not alpha:
@@ -279,11 +275,13 @@ class Film:
         """Returns a reusable RGBA buffer; copy if keeping more than one frame."""
         g=self.g
         g.data[:]=self.backdrop
+        alpha=self.card.opacity(t)
         if self.stage:
             self.place_stage()
-            self.stage.render(g,t)
-            self.summary(t)
+            self.stage.compose(g,t,self.opening,self.card,alpha,supersample=True)
             g.c.restore()
+        score_alpha=alpha or self.opening.opacity(t)
+        if score_alpha:self.card.scores(g,score_alpha,STATS_LEFT,97,STATS_RIGHT-STATS_LEFT)
         index,bpm=self.info(t)
         self.lane(t,index,bpm)
         return g.data

@@ -47,21 +47,27 @@ def parser():
     p.add_argument("--fps",type=int,choices=[30,60,120],default=120)
     p.add_argument("--height",type=int,choices=[540,720,1080],default=1080)
     p.add_argument("--layout",choices=["rhythm","focus"],default="rhythm",help="节奏解析或谱面近景")
+    p.add_argument("--hide",type=lambda s:s.split(","),default=(),
+                   help="隐藏画面元素，用逗号分隔 tap,hold,slide,touch,break,guides,effects")
     p.add_argument("--crf",type=int,default=16,help="10–32，越小画质越高")
     p.add_argument("--note-scale",type=float,help="谱面区 Note 大小倍率 0.5–1.65")
     p.add_argument("--lane-scale",type=float,help="节奏条标记大小倍率 0.6–1.4")
     p.add_argument("--tap-speed","--note-speed",type=float,help="左侧拍击流速，1.00–10.00，间隔 0.25")
     p.add_argument("--touch-speed",type=float,help="触摸流速，1.00–10.00，间隔 0.25")
+    p.add_argument("--slide-delay",type=float,help="星星流速，-1.0 至 +1.0，每档 0.1，负数提前亮轨，正数推迟")
     p.add_argument("--slide-offset",type=float,help="滑条出现时间偏移，秒，正数推迟")
     # Older desktop builds pass the standard backend explicitly.
     p.add_argument("--motion",choices=["majdata"],help=SUPPRESS)
     p.add_argument("--export-speed",type=float,default=1.,help="导出倍速 0.25–4.0，保持音高，画面与击打同步变速")
+    p.add_argument("--keep-note-speed",action="store_true",help="变速时保持拍击和触摸流速，默认跟随倍速")
     p.add_argument("--speed",type=float,help="节奏条滚动速度倍率 0.2–4.0")
     p.add_argument("--audio",type=Path,help="指定本地音轨")
     p.add_argument("--sounds",type=Path,help="音效目录或 ZIP，资源库默认使用 sounds/sfx")
     p.add_argument("--skin",type=Path,help="谱面皮肤目录或 ZIP，资源库默认使用 Skins/skin")
     p.add_argument("--hit-volume",type=float,default=1.,help="击打音效总音量倍率 0–2")
     p.add_argument("--answer-volume",type=float,help="应答拍手音量倍率 0–2，0 只保留分类音效")
+    p.add_argument("--count-in",choices=["auto","before","off"],default="auto",help="预备拍位置，自动、曲前或关闭")
+    p.add_argument("--clock-count",type=int,help="指定预备拍数（0–64），默认跟谱")
     p.add_argument("--artwork",type=Path,help="指定本地封面")
     p.add_argument("--preview",type=Path,help="用已有的谱面确认视频替换左侧的谱面预览")
     p.add_argument("--skip",type=float,default=0.,help="左侧视频的片头秒数，相对歌曲音轨零秒")
@@ -105,11 +111,15 @@ def run(a):
     if a.batch:
         library=a.input/"Songs"
         return run_files(a,library if library.is_dir() else a.input)
+    if a.live and os.environ.get("MAI_PREVIEW_SOURCE"):
+        # The audio process owns the unpacked ADX until the editor closes it.
+        return run_files(a,Path(os.environ["MAI_PREVIEW_SOURCE"]),
+                         preview_track_seconds=float(os.environ["MAI_PREVIEW_SECONDS"]))
     with unpack(a.input) as src:
         return run_files(a,src)
 
 
-def run_files(a,src):
+def run_files(a,src,*,preview_track_seconds=None):
     tasks=[]
     multi=a.batch or a.difficulty=="all"
     if a.batch:
@@ -141,10 +151,19 @@ def run_files(a,src):
                       audio=a.audio,artwork=a.artwork,preview=a.preview,skip=a.skip,mode=a.mode,
                       scales={"note_scale":a.note_scale,"lane_scale":a.lane_scale,"speed":a.speed,
                               "answer_volume":a.answer_volume,"tap_speed":a.tap_speed,
-                              "touch_speed":a.touch_speed,"slide_offset":a.slide_offset},
-                      sounds=a.sounds,hit_volume=a.hit_volume,skin=a.skin,layout=a.layout,export_speed=a.export_speed)
+                              "touch_speed":a.touch_speed,"slide_delay":a.slide_delay,"slide_offset":a.slide_offset},
+                      sounds=a.sounds,hit_volume=a.hit_volume,skin=a.skin,layout=a.layout,export_speed=a.export_speed,
+                      keep_note_speed=a.keep_note_speed,preview_track_seconds=preview_track_seconds,hide=a.hide,
+                      count_in=a.count_in,clock_count=a.clock_count)
             if a.live:
                 from studio.live import serve
+                if preview_track_seconds is not None:
+                    if p.tl.digest!=os.environ.get("MAI_PREVIEW_DIGEST"):
+                        raise ValueError("预览期间谱面已变更，请重新载入")
+                    # Extra renderers reuse the audio owner's decision without
+                    # decoding its sound bank or opening its music a second time.
+                    if os.environ.get("MAI_PREVIEW_CLOCK")=="1":
+                        p.tl.enable_clock(a.count_in)
                 return serve(p,sys.stdin,sys.stdout.buffer)
             start,duration=a.start,a.duration
             if a.end is not None:
@@ -156,7 +175,7 @@ def run_files(a,src):
                 if duration<.01-1e-9:
                     raise ValueError("终点需比起点晚至少 0.01 秒")
             if a.info:
-                # The Mac inspector decodes this as a single JSON document.
+                # CLI callers decode this as a single JSON document.
                 # Compatibility warnings are already in the report.
                 summaries.append(report(p))
             else:

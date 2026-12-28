@@ -8,6 +8,22 @@ namespace UnityEngine.Scripting { internal sealed class PreserveAttribute : Attr
 namespace MajdataPlay.Scenes.Game.Notes.Behaviours { internal interface IFrame { } }
 namespace MajdataPlay.Scenes.Game.Notes.Slide { internal interface IFramePath { } }
 
+// Studio parses Simai itself. Only these fields cross the boundary into
+// MajdataPlay's Scale extension. A row can be reused for every note of an EACH.
+internal sealed class SimaiChart
+{
+    internal sealed class Note
+    {
+        internal double HoldTime, SlideStartTime, SlideTime;
+    }
+    internal sealed class TimingPoint
+    {
+        internal double Timing, Bpm;
+        internal readonly Note[] Notes = [new()];
+    }
+    internal readonly TimingPoint[] NoteTimings = [new()];
+}
+
 internal static class Mathf
 {
     public const float PI = MathF.PI;

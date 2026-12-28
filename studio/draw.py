@@ -89,15 +89,18 @@ def cover_image(filename):
 
 
 class Drawing:
-    def __init__(self,height):
+    def __init__(self,height,buffer=None,offset=0):
         self.height,self.width = height,height*16//9
         self.scale = height/1080.
-        self.data = np.empty((height,self.width,4),dtype=np.uint8)
+        self.shared = buffer is not None
+        self.data = np.ndarray((height,self.width,4),dtype=np.uint8,buffer=buffer,offset=offset)
         info = sk.ImageInfo.Make(self.width,height,sk.ColorType.kRGBA_8888_ColorType,sk.AlphaType.kOpaque_AlphaType)
         self.surface = sk.Surface.MakeRasterDirect(info,self.data,self.width*4)
         self.c = self.surface.getCanvas()
         self.c.scale(self.scale,self.scale)
-        self.c.clear(0xff000000)
+        # A shared slot will be fully overwritten by the film backdrop.
+        if not self.shared:
+            self.c.clear(0xff000000)
 
     def circle(self,x,y,r,col,width=0,alpha=1.):
         self.c.drawCircle(x,y,r,paint(col,width,int(255*clamp(alpha))))

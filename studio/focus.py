@@ -4,8 +4,11 @@ import skia as sk
 from .draw import Drawing, WHITE, cover_image, clamp, rect, paint
 from .timing import clock, num
 from .stage import CX, CY, Stage
+from .notes import TAP, HOLD, TOUCH, SLIDE, BREAK, category
+from .summary import EndCard, OpeningCard
 
 LABELS=("TAP","HOLD","TOUCH","SLIDE","BREAK")
+TYPES=(TAP,HOLD,TOUCH,SLIDE,BREAK)
 COLORS=(0xff549c,0xffb5d9,0x52abff,0x23f3dc,0xff8732)
 MUTED=0xa9afc0
 SPEED=263.
@@ -15,18 +18,19 @@ RIGHT=1846
 
 
 class FocusFilm:
-    def __init__(self, timeline, height, artwork, external=False):
+    def __init__(self, timeline, height, artwork, external=False, note_rate=1.):
         if external:
             raise ValueError("「谱面近景」不支持外部谱面确认视频，请切换到「节奏解析」。")
         self.tl=t=timeline
         self.g=g=Drawing(height)
-        self.stage=Stage(t)
+        self.stage=Stage(t,note_rate)
         self.n=t.chart.difficulty
         self.counts=t.chart.count()
+        self.card=EndCard(t,self.counts)
         self.lines=[[] for _ in LABELS]
         for e in t.chart.events:
             for h in e.hits:
-                i=4 if h.brk else 2 if h.touch else 1 if h.held else 0
+                i=TYPES.index(category(h))
                 self.lines[i].append((e.time,e.time+h.length,h.ex))
         for s in t.chart.slides:
             self.lines[4 if s.brk else 3].append((s.head+s.wait,s.end,False))
@@ -37,6 +41,7 @@ class FocusFilm:
             self.start.append([a for a,b,x in parts])
             self.longest.append(max([b-a for a,b,x in parts]+[0.]))
         art=cover_image(artwork)
+        self.opening=OpeningCard(t,art)
         g.c.clear(0xff090b12)
         c=sk.GradientShader.MakeLinear([(0,0),(1920,950)],[0xff131728,0xff080a11,0xff101421])
         g.c.drawRect(rect(0,0,1920,1080),sk.Paint(Shader=c))
@@ -81,14 +86,19 @@ class FocusFilm:
         g.data[:]=self.backdrop
         g.c.save()
         self.place()
-        self.stage.render_notes(g,t)
+        card_alpha=self.card.opacity(t)
+        self.stage.compose(g,t,self.opening,self.card,card_alpha,supersample=False)
         g.c.restore()
         tl=self.tl
         tempo=tl.chart.tempos[tl.chart.tempo_index(t)][2]
         g.text(RIGHT,184,num(tempo),42,WHITE,"right",270)
+        opening_alpha=self.opening.opacity(t)
+        if opening_alpha:
+            self.card.scores(g,opening_alpha,1132,72,722,replace_panel=True)
         g.c.save()
         g.c.clipRect(rect(LEFT-1,564,RIGHT-LEFT+2,345))
         for i,parts in enumerate(self.lines):
+            if self.stage.hidden & TYPES[i]:continue
             color=COLORS[i]
             y=600+67*i
             start=bisect_left(self.start[i],t-self.longest[i]-.44)
@@ -114,6 +124,9 @@ class FocusFilm:
                 if ex:
                     g.circle(x,y,3.4,WHITE,alpha=alpha)
         g.c.restore()
+        if card_alpha:
+            g.fill(1110,522,770,405,0x0A0C14,card_alpha)
+            self.card.scores(g,card_alpha,1168,591,636)
         elapsed=t-tl.origin
         g.fill(1140,949,(RIGHT-1140)*clamp(elapsed/(tl.end-tl.origin)),4,0x8ceada)
         g.text(1140,1001,clock(max(0,elapsed)),25)
