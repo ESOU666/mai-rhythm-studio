@@ -70,9 +70,9 @@ def check(app):
         opening=json.loads(run(*options,"--clock-count","3","--count-in","before","--info"))
         if opening["cue_counts"].get("answer_clock")!=3 or opening["pre_roll_seconds"]<=0:
             raise RuntimeError("Count-in missing from the packaged engine")
-        locked=("--keep-note-speed","--slide-delay","-0.3")
+        locked=("--keep-note-speed","--slide-delay","-0.3","--pink-star-heads")
         info=json.loads(run(*options,*locked,"--export-speed","0.75","--info"))
-        if not info["keep_note_speed"] or info["slide_delay"]!=-.3:
+        if not info["keep_note_speed"] or info["slide_delay"]!=-.3 or not info["pink_star_heads"]:
             raise RuntimeError("Playback settings missing from the packaged engine")
         if info["missing_skin_slots"] or info["missing_sound_slots"]:
             raise RuntimeError("External material not recognized")

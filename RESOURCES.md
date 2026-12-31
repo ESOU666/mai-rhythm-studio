@@ -43,6 +43,8 @@
 
 开头的预备拍用 `sounds/sfx/answer_clock.wav`，也认 `clock.wav`。音量跟「应答拍手」一起调。没有这个文件也能正常播放和导出，只是开头不打拍。
 
+勾选「粉色星星头」后，蓝色星星头会跟着当前皮肤的普通 TAP 取色，原图不变。如果皮肤自带 `StarSkins/star_pink.png` 或 `StarSkins/star_pink_double.png`，对应的单星头或双星头会优先用这张图。
+
 ## 已有 MajdataPlay 资源
 
 从 [StreamingAssets](https://github.com/TeamMajdata/MajdataPlay/tree/6d25b0b2f13987bea4e2ce6fc6172880ff687c4b/Assets/StreamingAssets) 里选 `Skins/default` 和 `SFX`，或者把内容复制到曲库的默认目录。使用前请看[上游的素材说明](https://github.com/TeamMajdata/MajdataPlay#license-and-asset-rights)。

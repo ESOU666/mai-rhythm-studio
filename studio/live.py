@@ -248,6 +248,12 @@ class Monitor:
                 hidden=int(args.pop(4)[2:])
                 if hidden<0 or hidden & ~ALL or (self.inset and hidden):
                     raise ValueError("无效的谱面过滤设置")
+            pink=p.pink_star_heads
+            if len(args)>=5 and args[4].startswith(("pink=","red=")):
+                value=args.pop(4).split("=",1)[1]
+                if value not in ("0","1") or (self.inset and value=="1"):
+                    raise ValueError("无效的星星头颜色设置")
+                pink=value=="1"
             # The audio clock and the video workers run independently.
             # Carry both motion settings on every frame, including paused seeks.
             if len(args) in (4,5):
@@ -273,6 +279,7 @@ class Monitor:
                 scene.g=Drawing(height)
             if scene.stage:
                 scene.stage.hidden=hidden
+                scene.stage.pink_star_heads=pink
                 scene.stage.set_note_rate(rate)
                 if scene.stage.slide_delay!=delay:
                     scene.stage.set_slide_delay(delay)
@@ -326,7 +333,7 @@ def serve(project,requests,pipe):
             if line.strip()=="quit":break
             try:
                 args=line.split() if shared is not None and line.startswith(("frame ","cutframe ")) else ()
-                if len(args)==4 or (len(args) in (6,7) and not args[-1].startswith("v=")):
+                if len(args) in (4,6,7,8) and "=" not in args[-1]:
                     slot=int(args[-1])
                     if not 0<=slot<6:raise ValueError("预览缓冲区无效")
                     if height:

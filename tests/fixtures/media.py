@@ -24,6 +24,8 @@ def generate(root, *, fallback=False):
     folders={name.lower():name for name in ("TapSkins","HoldSkins","StarSkins",
              "SlideSkins","WifiSkins","TouchSkins","TouchHoldSkins","NoteGuideSkins")}
     for index,(name,key) in enumerate(SLOTS.items()):
+        if key.startswith("star_pink"):
+            continue  # Exercise the same fallback as a standard MajdataPlay skin.
         path=Path(name)
         dest=skin/folders.get(path.parent.name,"")/path.name
         dest.parent.mkdir(parents=True,exist_ok=True)
@@ -37,7 +39,10 @@ def generate(root, *, fallback=False):
         else:
             im=Image.new("RGBA",(122,122))
             pen=ImageDraw.Draw(im)
-            pen.rectangle((22,22,99,99),outline=(255,255,255-index,255),width=13)
+            color=(0,110,255,255) if key in ("star","star_double") else (255,255,255-index,255)
+            # Keep the pale pink registration mark visible to the luma test.
+            if key=="tap":color=(255,126,214,255)
+            pen.rectangle((22,22,99,99),outline=color,width=13)
         im.save(dest)
     t=np.arange(SR//10)/SR
     for index,key in enumerate(sorted(GAINS)):

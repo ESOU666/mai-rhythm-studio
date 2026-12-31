@@ -25,6 +25,19 @@ def test_chart(body, **kw):
 
 
 class TimingTests(RenderTest):
+    def test_implicit_quarter_grid(self):
+        text="&first=0.03\r\n&inote_5=(193),,,,\n{12}E2,E3,E4,E"
+        implicit=parse(text)
+        explicit=parse(text.replace("(193)","(193){4}"))
+        self.assertEqual(implicit.events,explicit.events)
+        self.assertEqual(implicit.warnings,[])
+        self.assertEqual(implicit.events[0].beat,4)
+        self.assertAlmostEqual(implicit.times[0],.03+240/193)
+        self.assertAlmostEqual(implicit.times[1]-implicit.times[0],20/193)
+        self.assertEqual(test_chart("(120)1,2,(60),{#0.25}3,4,E").times,[0,.5,2,2.25])
+        with self.assertRaisesRegex(ValueError,"初始 BPM"):
+            test_chart(",,,,{12}E2,E")
+
     def test_slots_and_variable_rate(self):
         s="\ufeff&first=1.125\n&inote_4=(120){4}15,(60),1,2,E\n&inote_5=(180){8}3,E"
         self.assertEqual(levels(fields(s)), [4,5])

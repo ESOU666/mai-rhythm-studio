@@ -56,6 +56,7 @@ class Project:
     export_speed: float = 1.
     keep_note_speed: bool = False
     hidden: int = 0
+    pink_star_heads: bool = False
 
     @property
     def note_rate(self):
@@ -66,6 +67,7 @@ class Project:
         rate=self.note_rate if note_rate is None else note_rate
         film=factory(self.tl,height,self.artwork,self.preview is not None,note_rate=rate)
         if self.hidden:film.stage.hidden=self.hidden
+        if self.pink_star_heads:film.stage.pink_star_heads=True
         return film
 
     def voice(self):
@@ -79,7 +81,7 @@ class Project:
 def resolve(source,difficulty=5,settings=None,shift=0.,strict=True,discover=True,
             audio=None,artwork=None,preview=None,skip=0.,mode="auto",scales=None,sounds=None,hit_volume=1.,skin=None,
             layout="rhythm",export_speed=1.,keep_note_speed=False,preview_track_seconds=None,hide=(),
-            count_in="auto",clock_count=None):
+            count_in="auto",clock_count=None,pink_star_heads=False):
     export_speed=validate_speed(export_speed)
     if count_in not in ("auto","before","off"):
         raise ValueError("预备拍可选 auto、before 或 off")
@@ -124,6 +126,9 @@ def resolve(source,difficulty=5,settings=None,shift=0.,strict=True,discover=True
     project.export_speed=export_speed
     project.keep_note_speed=keep_note_speed
     project.hidden=hidden_mask(hide)
+    project.pink_star_heads=pink_star_heads
+    if project.preview and pink_star_heads:
+        raise ValueError("外部确认视频无法修改星星头颜色，请使用内置谱面预览。")
     if project.preview and project.hidden:
         raise ValueError("外部确认视频无法过滤谱面元素，请使用内置谱面预览。")
     if project.preview and layout=="focus":
@@ -183,6 +188,7 @@ def report(project,*,preview=False,cues=None):
         "skin_overrides":tl.skin.hashes if tl.skin else {},
         "tap_speed":tl.tap_speed,"touch_speed":tl.touch_speed,"lane_speed":tl.speed/960,
         "slide_offset":tl.slide_offset,"slide_delay":tl.slide_delay,
+        "pink_star_heads":project.pink_star_heads,
         "progress_seconds":tl.end-tl.origin,
         "clock_count":tl.clock_count,"clock_source":tl.clock_source,"clock_bpm":tl.clock_bpm,
         "clock_times":list(tl.clock_times),"pre_roll_seconds":tl.pre_roll,
@@ -439,6 +445,7 @@ def encode(project,output,fps=120,height=1080,start=None,duration=None,crf=16,pr
             **({"disc_zoom":DISC_ZOOM} if isinstance(film,Film) else {}),
             "renderer":"external" if project.preview else ENGINE,"motion":tl.motion,
             "keep_note_speed":project.keep_note_speed,"slide_delay":tl.slide_delay,
+            "pink_star_heads":project.pink_star_heads,
             "tap_speed":tl.tap_speed,"touch_speed":tl.touch_speed,"skin":tl.skin.name if tl.skin else "",
             "height":height,"width":height*16//9,"mode":project.voice(),"export_speed":rate}
 

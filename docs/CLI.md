@@ -33,6 +33,7 @@ library="$HOME/Documents/simai-song-packs"
 |---|---|
 | `-d auto`, `-d 5`, `-d 6`, `-d all` | 自动选难度、紫谱、白谱、全部已有难度 |
 | `--layout rhythm`, `--layout focus` | 节奏解析、谱面近景 |
+| `--pink-star-heads` | 把蓝色星星头换成普通 TAP 的粉色。双押、绝赞和沿轨道移动的星星保留原色 |
 | `--hide tap,hold,touch,break` | 只看滑条和移动星星。可隐藏 `tap`、`hold`、`slide`、`touch`、`break`、`guides`（引导线）、`effects`（击打特效），用英文逗号分隔。保留全谱键音与统计 |
 | `--batch` | 批量处理指定目录下的 `maidata.txt` |
 | `--audio`, `--artwork` | 手动指定原曲和曲绘 |
@@ -55,6 +56,8 @@ library="$HOME/Documents/simai-song-packs"
 例如加上 `--export-speed 0.75 --keep-note-speed --slide-delay -0.3`，歌曲放慢到 0.75 倍，拍击和触摸保持设定流速，SLIDE 提早三档亮轨。起滑、收尾和键音仍跟着歌曲走。单曲标注也可设置 `slide_delay` 和 `slide_offset`。外部确认视频里的音符已经录好，只能跟随视频倍速。
 
 ## 开头的预备拍
+
+谱面没写初始分音时，默认按 `{4}` 读。例如 `(193),,,,{12}E2` 先空四拍，到 `E2` 才切换到十二分音符。空拍是谱面的一部分，关闭预备拍也会保留。
 
 拍数优先用 `--clock-count`，其次是标注里的 `clock_count`，再读谱面的 `&clock_count`。写 0 就不响。都没写时，若首段从第 0 拍开始，取 `meter` 标出的首小节整数拍数，否则用 4。像 `{16}` 这样的分音指令不影响拍数。
 

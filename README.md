@@ -1,16 +1,18 @@
 # Mai Rhythm Studio
 
-**Simai 谱面节奏分析与视频制作 · macOS / Apple Silicon · v1.1.0**
+**Simai 谱面节奏分析与视频制作 · macOS / Apple Silicon · v1.2.0**
 
 [谱面、皮肤与音效下载](RESOURCES.md) · [命令行和标注](docs/CLI.md) · [更新记录](CHANGELOG.md)
 
-![Mai Rhythm Studio 实机截图，系ぎて Re:Master 第 75 段的谱面预览、分音和变速倒计时](docs/tsunagite.png)
+![《系ぎて》Re:Master 第 69 段，粉色星星头、TAP 和青色滑条同屏，底部显示分音](docs/tsunagite.png)
 
-*《系ぎて》Re:Master · 第 75 段。当前为 177.6 BPM 的三十二分音符，击打间隔相当于 355.2 BPM 的十六分音符。*
+*《系ぎて》Re:Master · 2:25.340。开启「粉色星星头」后，星星头和普通 TAP 同色。底部节奏条依次标出 16 分、8 分、4 分和 32 分。*
 
 ## 下载 Mac 应用
 
-从 [v1.1.0 发布页](https://github.com/ESOU666/mai-rhythm-studio/releases/tag/v1.1.0) 下载 **Mai-Rhythm-Studio-v1.1.0-macOS-arm64.zip**，解压后将 **Mai Rhythm Studio.app** 拖到「应用程序」。[资源指南](RESOURCES.md)列出了练习谱、皮肤和音效的下载与放置方法。
+[下载 v1.2.0 · Apple 芯片 Mac](https://github.com/ESOU666/mai-rhythm-studio/releases/download/v1.2.0/Mai-Rhythm-Studio-v1.2.0-macOS-arm64.zip) · [发布页](https://github.com/ESOU666/mai-rhythm-studio/releases/tag/v1.2.0)
+
+解压后将 **Mai Rhythm Studio.app** 拖到「应用程序」。练习谱、皮肤和音效的下载与放置方法见[资源指南](RESOURCES.md)。
 
 应用包适用于 Apple Silicon 和 macOS 14 或更高版本，已在 macOS 15.5 上测试。运行时使用 Apple 命令行工具提供的 Python 3.9。可在终端用 `/usr/bin/python3 -V` 查看版本。缺少工具时运行 `xcode-select --install`，若版本不同请从源码构建。应用界面为中文。
 
@@ -55,6 +57,7 @@ bash 准备环境.command
 | 导出练习段 | 标完起止点后点「用作导出片段」。单独设置循环不会改动导出范围 |
 | 全屏预览 | 点进度条最右侧的全屏按钮。移动鼠标调出播放控件，按 Esc 返回 |
 | 谱面过滤 | 点下方的 TAP、HOLD 等物量数字切换显示，右键可单独看一类。播放条上的过滤按钮还能隐藏引导线和击打特效 |
+| 粉色星星头 | 在「谱面皮肤」下方勾选，蓝色星星头就会变成普通 TAP 的粉色。黄星、绝赞和滑动的星星保留原色。预览和导出都生效 |
 | SSS+容错 | 点「总计」或看片尾，查看 TAP GREAT 和 BREAK 50 落的扣分、折合粉数和最多能出几个整粉 |
 | 节奏解析 | 同屏显示谱面预览、分段、分音、等效 BPM、下次变速和横向节奏条 |
 | 谱面近景 | 放大谱面预览，分行查看 TAP、HOLD、TOUCH、SLIDE、BREAK |

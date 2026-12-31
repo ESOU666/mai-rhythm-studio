@@ -222,7 +222,8 @@ def parse(text, difficulty=5, shift=0., strict=True):
     if fixes:
         warn(f"{fixes} 处音符紧接 BPM 或分音指令，补入分隔逗号")
     time = F(meta.get("first") or "0") + F(str(shift))
-    beat, bpm, div, fixed = F(0), None, None, None
+    # MajSimai starts at {4}. A later grid change applies only from its cell.
+    beat, bpm, div, fixed = F(0), None, F(4), None
     tempos, raw, slides = [], {}, []
     cells = body.split(",")
     for index, cell in enumerate(cells, 1):
@@ -247,9 +248,6 @@ def parse(text, difficulty=5, shift=0., strict=True):
                 break
             if not bpm:
                 raise ValueError("谱面需要初始 BPM")
-            if not div and not fixed:
-                warn("缺少初始分音，暂用四分音符")
-                div = F(4)
             step = fixed*bpm/60 if fixed else 4/div
             if cell:
                 for j, group in enumerate(cell.split(chr(96))):

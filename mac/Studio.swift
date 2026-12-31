@@ -125,13 +125,24 @@ final class StudioModel: ObservableObject {
         didSet {live?.practiceView=practiceView}
     }
     @Published var hiddenElements=0
+    @Published var pinkStarHeads=false {
+        didSet {
+            guard pinkStarHeads != oldValue else {return}
+            preferences.set(pinkStarHeads,forKey:"studio.pinkStarHeads")
+            refreshAppearance()
+        }
+    }
+    private func refreshAppearance(){
+        guard !externalPreview else {return}
+        live?.updateAppearance(hidden:hiddenElements,pinkStarHeads:pinkStarHeads,at:time)
+    }
     var filters:[ChartElement] {
         ChartElement.allCases.filter{hiddenElements & $0.rawValue != 0}
     }
     func setHidden(_ mask:Int) {
         guard !busy,!externalPreview,source != nil else {return}
         hiddenElements=mask & ChartElement.allMask
-        live?.updateVisibility(hiddenElements,at:time)
+        refreshAppearance()
     }
     @Published var rangeStart="00:00.000"
     @Published var rangeEnd=""
@@ -259,6 +270,8 @@ final class StudioModel: ObservableObject {
     init(engine:URL = home,preferences:UserDefaults = .standard) {
         self.engine=engine
         self.preferences=preferences
+        pinkStarHeads=preferences.object(forKey:"studio.pinkStarHeads") as? Bool
+            ?? preferences.bool(forKey:"studio.redStarHeads")
         try? FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true)
     }
 
@@ -376,6 +389,7 @@ final class StudioModel: ObservableObject {
         if let laneSpeed { a += ["--speed",String(laneSpeed)] }
         if info != nil && !externalPreview {
             if keepNoteSpeed {a += ["--keep-note-speed"]}
+            if pinkStarHeads {a += ["--pink-star-heads"]}
             if let slideDelay {a += ["--slide-delay",String(slideDelay)]}
         }
         if let slideOffset { a += ["--slide-offset",String(slideOffset)] }
@@ -593,7 +607,8 @@ final class StudioModel: ObservableObject {
         }
         status="正在载入实时预览"
         stream.practiceView=practiceView
-        stream.firstFrame(at:time,noteRate:activeNoteRate,slideDelay:activeSlideDelay,hidden:hiddenElements)
+        stream.firstFrame(at:time,noteRate:activeNoteRate,slideDelay:activeSlideDelay,hidden:hiddenElements,
+                          pinkStarHeads:pinkStarHeads && !externalPreview)
     }
 
     func requestFrame() {
@@ -1285,9 +1300,16 @@ struct Studio: View {
                 .help(m.currentSkin?.path ?? "选择一套皮肤或 ZIP。曲库默认路径为 Skins/skin。")
             if let info=m.info,info.renderer != "external" {
                 let caption=info.skin.isEmpty ? "还未选择皮肤" : "已载入 · "+info.skin+" · "+String(info.skin_overrides.count)+" 张"
-                Text(caption)
-                    .font(.caption).foregroundColor(quiet).lineLimit(1).truncationMode(.middle)
-                    .help(info.renderer)
+                HStack(spacing:6) {
+                    Text(caption)
+                        .font(.caption).foregroundColor(quiet).lineLimit(1).truncationMode(.middle)
+                        .help(info.renderer)
+                    Spacer(minLength:0)
+                    Toggle("粉色星星头",isOn:$m.pinkStarHeads)
+                        .toggleStyle(.checkbox).controlSize(.small).fixedSize()
+                        .disabled(info.skin.isEmpty || m.externalPreview)
+                        .help("蓝色星星头改成和普通 TAP 一样的粉色。黄星、绝赞和滑动的星星保持原色。预览和导出都生效。")
+                }
             }
     }
 

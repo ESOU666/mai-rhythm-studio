@@ -347,6 +347,7 @@ final class LivePreview {
     var practiceView=false
     private var loop:LoopClock?
     private var hidden=0
+    private var pinkStarHeads=false
     private var noteRate:Double
     private var slideDelay:Double
     private var scheduled=0,position=0
@@ -443,8 +444,9 @@ final class LivePreview {
         retire=item
         DispatchQueue.main.asyncAfter(deadline:.now()+10,execute:item)
     }
-    func firstFrame(at seconds:Double,noteRate:Double,slideDelay:Double,hidden:Int=0){
+    func firstFrame(at seconds:Double,noteRate:Double,slideDelay:Double,hidden:Int=0,pinkStarHeads:Bool=false){
         self.hidden=hidden
+        self.pinkStarHeads=pinkStarHeads
         self.noteRate=noteRate
         self.slideDelay=slideDelay
         updateDensity()
@@ -470,12 +472,15 @@ final class LivePreview {
     }
     private func frameCommand(_ time:Double,_ height:Int)->String {
         let action=practiceView ? "cutframe":"frame"
-        return "\(action) \(time) \(height) \(noteRate) \(slideDelay) v=\(hidden)"
+        return "\(action) \(time) \(height) \(noteRate) \(slideDelay) v=\(hidden) pink=\(pinkStarHeads ? 1 : 0)"
     }
-    func updateVisibility(_ mask:Int,at time:Double){
-        guard !closed,hidden != mask else {return}
-        hidden=mask
-        updateDensity()
+    func updateAppearance(hidden mask:Int,pinkStarHeads:Bool,at time:Double){
+        guard !closed,hidden != mask || self.pinkStarHeads != pinkStarHeads else {return}
+        self.pinkStarHeads=pinkStarHeads
+        if hidden != mask {
+            hidden=mask
+            updateDensity()
+        }
         if !active || (timer==nil && primingSince==nil) {seek(time)}
     }
     func updateMotion(noteRate:Double,slideDelay:Double,at time:Double) {

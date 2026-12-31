@@ -47,6 +47,8 @@ def parser():
     p.add_argument("--fps",type=int,choices=[30,60,120],default=120)
     p.add_argument("--height",type=int,choices=[540,720,1080],default=1080)
     p.add_argument("--layout",choices=["rhythm","focus"],default="rhythm",help="节奏解析或谱面近景")
+    p.add_argument("--pink-star-heads",action="store_true",help="将蓝色星星头改成普通 TAP 的粉色，保留双押和绝赞的原色")
+    p.add_argument("--red-star-heads",dest="pink_star_heads",action="store_true",help=SUPPRESS)
     p.add_argument("--hide",type=lambda s:s.split(","),default=(),
                    help="隐藏画面元素，用逗号分隔 tap,hold,slide,touch,break,guides,effects")
     p.add_argument("--crf",type=int,default=16,help="10–32，越小画质越高")
@@ -154,7 +156,7 @@ def run_files(a,src,*,preview_track_seconds=None):
                               "touch_speed":a.touch_speed,"slide_delay":a.slide_delay,"slide_offset":a.slide_offset},
                       sounds=a.sounds,hit_volume=a.hit_volume,skin=a.skin,layout=a.layout,export_speed=a.export_speed,
                       keep_note_speed=a.keep_note_speed,preview_track_seconds=preview_track_seconds,hide=a.hide,
-                      count_in=a.count_in,clock_count=a.clock_count)
+                      count_in=a.count_in,clock_count=a.clock_count,pink_star_heads=a.pink_star_heads)
             if a.live:
                 from studio.live import serve
                 if preview_track_seconds is not None:

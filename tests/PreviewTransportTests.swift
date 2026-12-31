@@ -175,9 +175,10 @@ private final class TestWindow:NSWindow {
             m.setCountIn("off",beats:nil)
             wait("disable count-in"){m.canPlay && m.time==0 && m.info?.pre_roll_seconds==0}
             let gap=dir.appendingPathComponent("gap.txt")
-            try "&title=Opening\n&lv_5=14+\n&inote_5=(120){4},,,,1b,2,3,4,E".write(to:gap,atomically:true,encoding:.utf8)
+            try "&title=Opening\n&lv_5=14+\n&inote_5=(120),,,,{4}1b,2,3,4,E".write(to:gap,atomically:true,encoding:.utf8)
             m.editChart(gap)
             wait("opening cards"){m.canPlay && m.time==0 && m.hasFrame}
+            precondition(m.strict && m.info?.warnings.isEmpty==true)
             let intro=m.surface.last!.rgba
             precondition(m.info?.metadata["level"]=="14+")
             m.setExcerpt(true)
@@ -213,6 +214,16 @@ private final class TestWindow:NSWindow {
         m.seekChanged(0.8)
         wait("unlocked frame"){m.surface.last?.time==0.8}
         let unlocked=m.surface.last!.rgba
+        precondition(!m.pinkStarHeads && !m.args().contains("--pink-star-heads"))
+        prefs.set(true,forKey:"studio.redStarHeads")
+        let previousColor=StudioModel(engine:engine,preferences:prefs)
+        precondition(previousColor.pinkStarHeads)
+        previousColor.clean()
+        m.pinkStarHeads=true
+        wait("pink slide head"){m.surface.last!.rgba != unlocked}
+        precondition(m.args().contains("--pink-star-heads") && m.time==0.8 && !m.playing)
+        m.pinkStarHeads=false
+        wait("original slide head"){m.surface.last!.rgba==unlocked}
         precondition(m.surface.last!.drawableSize(for:CGSize(width:3456,height:1944))==CGSize(width:1280,height:720))
         precondition(m.surface.last!.drawableSize(for:CGSize(width:960,height:540))==CGSize(width:960,height:540))
         if let texture=m.surface.last?.texture {
@@ -259,6 +270,7 @@ private final class TestWindow:NSWindow {
         m.copyLoopToExcerpt()
         precondition(m.selectedRange==m.practice.active)
         m.setHidden(ChartElement.touch.rawValue)
+        m.pinkStarHeads=true
         m.seekChanged(1.625)
         m.saveSession()
         let restored=StudioModel(engine:engine,preferences:prefs)
@@ -268,12 +280,13 @@ private final class TestWindow:NSWindow {
         precondition(restored.surface.last?.time==1.625 && !restored.playing)
         precondition(restored.source==file && restored.practice==m.practice && restored.isExcerpt)
         precondition(restored.exportSpeed==0.75 && restored.muted && restored.previewHeight==720)
-        precondition(restored.hiddenElements==ChartElement.touch.rawValue)
+        precondition(restored.hiddenElements==ChartElement.touch.rawValue && restored.pinkStarHeads)
         restored.closeChart()
         restored.saveSession()
         restored.restoreSession()
         precondition(restored.source==nil && prefs.data(forKey:ChartSession.key)==nil)
         restored.clean()
+        m.pinkStarHeads=false
         m.clearLoop();m.setHidden(0);m.isExcerpt=false
         m.seekChanged(0)
         wait("reset paused preview"){m.surface.last?.time==0}
@@ -348,6 +361,7 @@ private final class TestWindow:NSWindow {
             m.refreshMotion()
         }
         m.toggleFullScreenPreview()
+        m.pinkStarHeads=true
         // SwiftUI replaces the view during the transition. Bind its new
         // layer before it has a window, then lay it out during playback.
         let fullView=MonitorView(frame:.zero)
@@ -359,6 +373,8 @@ private final class TestWindow:NSWindow {
         wait("live motion"){m.time>change+0.12 && (m.surface.last?.time ?? 0)>change+0.08}
         precondition(m.playing && m.fullScreenPreview && m.time<change+0.6)
         precondition(fullView.current?.time==m.surface.last?.time)
+        m.pinkStarHeads=false
+        precondition(m.playing)
         m.exitFullScreenPreview()
         m.surface.view=monitor
         fullView.removeFromSuperview()

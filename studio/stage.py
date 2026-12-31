@@ -62,7 +62,9 @@ class Stage:
         issues=missing(tl)
         if issues:
             raise ValueError("皮肤缺少谱面所需的图案 "+", ".join(issues))
-        self.images=selected.images
+        # Keep derived head colors local. Guide stars sample the original atlas.
+        self.images=selected.images.copy()
+        self.pink_star_heads=False
         self.slide_tiles=skin.SlideTiles()
         self.guide_bounds={name:skin.guide_masks(image,22.5 if name.startswith("arc") else 0) for name,image in self.images.items()
                            if name.startswith(("arc","each_line_"))}
@@ -344,7 +346,7 @@ class Stage:
                         arc(g,R*b[4],angle-124,68,hue,.39*b[2],1.55)
                     pads.append(pad)
                     distance=b[5]
-                heads.append((h,b,age,angle,suffix,len(options)>1))
+                heads.append((h,b,age,angle,suffix,options))
             if len(pads)>=2:
                 ratio=self.lib.mp_each(distance,self.rate)
                 if ratio>0:
@@ -355,7 +357,7 @@ class Stage:
                         skin.guide(g,key,CX,CY,U*ratio,45*(j-1),self.guide_bounds[key])
                     elif gap<8:
                         arc(g,R*ratio,-67.5+45*(j-1),45*(8-gap),skin.GOLD,.92,1.9)
-        for h,b,age,angle,suffix,double in heads:
+        for h,b,age,angle,suffix,options in heads:
             x,y=world(b[0],b[1])
             if h.length:
                 u=U*scale*b[2]
@@ -367,7 +369,8 @@ class Stage:
                     g.circle(*self.positions[h.pad],16*scale,hue,alpha=.22)
                 skin.hold(g,x,y,angle,b[6]*u,height,suffix,age>=0,h.ex,end)
             else:
-                skin.head(g,x,y,U*scale*b[2],angle-b[3],suffix,h.star,double,h.ex)
+                skin.head(g,x,y,U*scale*b[2],angle-b[3],suffix,h.star,len(options)>1,h.ex,
+                          pink=self.pink_star_heads and bool(options) and not suffix)
         borders=set()
         for sid,pos,b,suffix,held in touches:
             skin.touch(g,*pos,b,U,scale,suffix,held,1 if sid in borders else stack[sid])

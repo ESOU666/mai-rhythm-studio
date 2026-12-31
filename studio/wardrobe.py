@@ -21,7 +21,7 @@ def slots():
     add("TapSkins",["tap","tap_each","tap_break","tap_ex"])
     add("HoldSkins",["hold","hold_each","hold_break","hold_ex","hold_on",
                      "hold_each_on","hold_break_on"])
-    add("StarSkins",["star"+s+d for s in ("","_each","_break","_ex") for d in ("","_double")])
+    add("StarSkins",["star"+s+d for s in ("","_each","_break","_ex","_pink") for d in ("","_double")])
     add("SlideSkins",["slide","slide_each","slide_break"])
     add("WifiSkins",[f"wifi{s}_{i}" for s in ("","_each","_break") for i in range(11)])
     add("TouchSkins",["touch","touch_each","touch_break","touch_point","touch_point_each",

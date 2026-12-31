@@ -174,12 +174,63 @@ class SlideTiles:
         g.c.restore()
 
 
-def head(g,x,y,unit,angle,suffix,star=False,double=False,ex=False,alpha=1.):
+def tap_pinks(tap,star):
+    """Match blue-to-cyan shades to the distribution of pinks in this skin."""
+    def sample(pixels):
+        step=max(1,(max(pixels.shape[:2])+255)//256)
+        return pixels[::step,::step].astype(np.int16)
+
+    # Use the green channel to order shades in both gradients. Rank each
+    # shade at its midpoint so a flat cyan skin gets the median TAP pink.
+    r,g,b,a=sample(star).transpose(2,0,1)
+    core=(b-r>=128) & (g>=r) & (g<=b+(b-r)//2) & (a>=64)
+    counts=np.bincount(g[core],minlength=256)
+    rank=(counts.cumsum()-.5*counts)/counts.sum() if counts.any() else np.linspace(0,1,256)
+    if tap is not None:
+        rgba=sample(tap.toarray(colorType=sk.ColorType.kRGBA_8888_ColorType))
+        r,g,b,a=rgba.transpose(2,0,1)
+        fill=rgba[(a>=64) & (r>=b) & (b-g>=28) & (r-g>=80),:3]
+        if len(fill):
+            # Pick real pixels, excluding the last few antialiased highlights.
+            index=np.rint(np.clip(rank,.02,.95)*(len(fill)-1)).astype(int)
+            return fill[np.argsort(fill[:,1])[index]].astype(np.float32)
+    # A slide-only pack may omit tap.png or use a non-pink TAP.
+    return np.array((255,20,120))+rank[:,None]*(0,106,94)
+
+
+def pink_star(image,tap=None):
+    """Transfer the TAP's pink gradient to the blue fill of a star head."""
+    fmt=sk.ColorType.kRGBA_8888_ColorType
+    pixels=image.toarray(colorType=fmt)
+    palette=tap_pinks(tap,pixels)
+    rgb=pixels[:,:,:3]
+    # Bound temporary arrays for large custom skins. Only change hues from
+    # turquoise through blue, including the fully cyan MajdataPlay default.
+    for start in range(0,len(rgb),128):
+        rows=rgb[start:start+128]
+        r,g,b=rows.astype(np.float32).transpose(2,0,1)
+        blue=(b>r) & (g>=r) & (g<=b+(b-r)*.5)
+        high=np.maximum(g,b)
+        # Keep the neutral component at antialiased white and black edges.
+        # Near-full blues should reach the same peak brightness as TAP.
+        strength=np.minimum(high[blue]/247,1)-r[blue]/255
+        tones=palette[rows[:,:,1][blue]]
+        rows[blue]=np.rint(r[blue,None]+strength[:,None]*tones)
+    return sk.Image.fromarray(pixels,colorType=fmt).withDefaultMipmaps()
+
+
+def head(g,x,y,unit,angle,suffix,star=False,double=False,ex=False,alpha=1.,*,pink=False):
     kind="star" if star else "tap"
     tail="_double" if double and star else ""
-    draw(g,kind+suffix+tail,x,y,unit,angle,alpha)
+    name=kind+suffix+tail
+    if pink:
+        key="star_pink"+tail
+        if key not in g.skin_images:
+            g.skin_images[key]=pink_star(g.skin_images[name],g.skin_images.get("tap"))
+        name=key
+    draw(g,name,x,y,unit,angle,alpha)
     if ex:
-        tint=0xfffe77 if suffix else WHITE if star else 0xfface1
+        tint=0xfffe77 if suffix else WHITE if star and not pink else 0xfface1
         draw(g,kind+"_ex"+tail,x,y,unit,angle,alpha,tint=tint)
 
 

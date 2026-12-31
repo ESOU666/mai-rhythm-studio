@@ -9,9 +9,10 @@ from unittest.mock import patch
 import wave
 
 import numpy as np
+import skia as sk
 
 from fixtures import RenderTest
-from studio import live
+from studio import live, skin
 from studio.live import Monitor, loop_pcm, pcm, serve
 from studio.notes import ALL, BREAK, EFFECTS, GUIDES, HOLD, SLIDE, TAP, TOUCH, category, score_details
 from studio.produce import resolve, report
@@ -79,6 +80,80 @@ class PracticeTests(RenderTest):
         with self.assertRaises(ValueError):
             resolve(self.song,hide=("unknown",))
 
+    def test_pink_star_heads_only_before_hit_in_both_layouts(self):
+        (self.song/"maidata.txt").write_text(
+            "&inote_5=(120){4},,1-5[4:1],,,,2x-5[4:1]*-7[4:1],,,,3w7[4:1],,,,"
+            "4-8[4:1]/6,,,,5b-1[4:1],,,,1@-5[4:1],,,,3$$,,,,2?-6[4:1],,,,1,E")
+        for layout in ("rhythm","focus"):
+            p=resolve(self.song,layout=layout)
+            m=Monitor(p)
+            self.addCleanup(m.close)
+            export=resolve(self.song,layout=layout,pink_star_heads=True,
+                           keep_note_speed=True,export_speed=.75).film(540)
+            def frame(t,pink,mask=0):
+                return bytes(m.request(f"frame {t} 540 .75 0 v={mask} pink={pink}"))
+            with patch.object(skin,"pink_star",wraps=skin.pink_star) as recolor:
+                for t in (.85,2.85,4.85):
+                    normal=frame(t,0)
+                    pink=frame(t,1)
+                    self.assertNotEqual(pink,normal)
+                    self.assertEqual(pink,export.frame(t).tobytes())
+                    self.assertEqual(frame(t,0),normal)
+                    self.assertEqual(frame(t,0,TAP),frame(t,1,TAP))
+                    self.assertNotEqual(frame(t,0,SLIDE),frame(t,1,SLIDE))
+                # Two variants per stage, even after repeated switches.
+                self.assertEqual(recolor.call_count,4)
+            for t in (1.,1.65,3.65,5.65,6.85,8.85,10.85,12.85,14.85,15.65,16.85):
+                self.assertEqual(frame(t,0),frame(t,1),(layout,t))
+            with self.assertRaises(ValueError):
+                frame(1,2)
+        with self.assertRaisesRegex(ValueError,"外部确认视频"):
+            resolve(self.song,preview=self.song/"track.wav",pink_star_heads=True)
+
+    def test_pink_star_keeps_rim_shadows_and_alpha(self):
+        fmt=sk.ColorType.kRGBA_8888_ColorType
+        rgba=np.array([[(255,255,255,255),(0,0,0,180),(0,80,250,255),
+                        (0,220,245,255),(0,140,255,85),(0,0,0,0),
+                        (255,230,0,255),(255,96,0,255)]],dtype=np.uint8)
+        img=sk.Image.fromarray(rgba,colorType=fmt)
+        pink=skin.pink_star(img).toarray(colorType=fmt)
+        np.testing.assert_array_equal(pink[:,:,3],rgba[:,:,3])
+        np.testing.assert_array_equal(pink[:,:2],rgba[:,:2])
+        np.testing.assert_array_equal(pink[:,5:],rgba[:,5:])
+        self.assertTrue((pink[0,2:5,0]>220).all())
+        self.assertTrue((pink[0,2:5,2]>pink[0,2:5,1]+70).all())
+        self.assertLess(pink[0,2,1],pink[0,3,1])
+
+    def test_pink_star_samples_tap_fill_and_ignores_white_edges(self):
+        fmt=sk.ColorType.kRGBA_8888_ColorType
+        def image(*rgb):
+            return sk.Image.fromarray(np.array([[(*c,255) for c in rgb]],dtype=np.uint8),colorType=fmt)
+        star=image((0,80,249),(0,155,255),(0,247,247))
+        for shades in ([(255,20,120),(255,75,168),(255,126,214)],
+                       [(245,60,152),(248,80,171),(252,112,204)]):
+            tap=image((255,255,255),shades[2],shades[0],(0,0,0),shades[1])
+            result=skin.pink_star(star,tap).toarray(colorType=fmt)
+            np.testing.assert_array_equal(result[0,:,:3],shades)
+            solid=skin.pink_star(image((0,255,255)),tap).toarray(colorType=fmt)
+            np.testing.assert_array_equal(solid[0,0,:3],shades[1])
+
+    def test_star_skin_files_override_automatic_color(self):
+        from zipfile import ZipFile
+        (self.song/"maidata.txt").write_text("&inote_5=(120){4},,1-5[4:1],,,,2-5[4:1]*-7[4:1],E")
+        archive=self.song/"custom.zip"
+        with ZipFile(archive,"w") as z:
+            for key in ("star","star_double","star_each","star_pink","star_pink_double"):
+                z.write(self.skin_dir/"StarSkins/star.png","StarSkins/"+key+".png")
+            for key in ("slide","slide_each"):
+                z.write(self.skin_dir/("SlideSkins/"+key+".png"),"SlideSkins/"+key+".png")
+        p=resolve(self.song,skin=archive,pink_star_heads=True)
+        f=p.film(540)
+        with patch.object(skin,"pink_star",side_effect=AssertionError("unexpected recolor")):
+            f.frame(.85)
+            f.frame(2.85)
+        self.assertIs(f.stage.images["star_pink"],p.tl.skin.images["star_pink"])
+        self.assertIs(f.stage.images["star_pink_double"],p.tl.skin.images["star_pink_double"])
+
     def test_visibility_wire_format_raw_and_leased(self):
         p=resolve(self.song)
         replies=io.BytesIO()
@@ -88,6 +163,7 @@ class PracticeTests(RenderTest):
             data=mmap.mmap(slot.fileno(),0)
             with patch.dict(os.environ,{"MAI_PREVIEW_HEIGHT":"540"}),patch("studio.live._frame_memory",return_value=data):
                 serve(p,["frame .85 540 1 0 v=31 3","frame .85 540 1 0 v=0",
+                         "cutframe 2.85 540 1 0 v=0 pink=1 4","frame 2.85 540 1 0 v=0 pink=1",
                          "frame .85 540 1 0 v=128 0","quit"],replies)
             slot.seek(3*n)
             expected=p.film(540)
@@ -97,6 +173,11 @@ class PracticeTests(RenderTest):
             replies.seek(0)
             self.assertEqual(struct.unpack("<ii",replies.read(8)),(0,n))
             self.assertEqual(replies.read(n),expected.frame(.85).tobytes())
+            expected.stage.pink_star_heads=True
+            pink=expected.frame(2.85).tobytes()
+            self.assertEqual(slot.read(n),pink)
+            self.assertEqual(struct.unpack("<ii",replies.read(8)),(0,n))
+            self.assertEqual(replies.read(n),pink)
             self.assertLess(struct.unpack("<i",replies.read(4))[0],0)
 
     def test_end_card_short_tail_and_seek(self):
